@@ -721,6 +721,9 @@ async function testQuiz(browser, host) {
       await next.click()
     }
     assert.equal((await state()).q15, 2)
+    await page.getByRole('heading', { name: 'Đúng 2/2 câu', exact: true }).waitFor()
+    assert.doesNotMatch(await page.locator('.result').innerText(), /Đã lưu điểm/,
+      'Results display the score without claiming a durable save')
     await page.close()
     console.log('OK: interrupted, failed and skipped audio cannot earn a score; retry tests 15 vs 50')
 

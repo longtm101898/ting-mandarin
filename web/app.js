@@ -927,7 +927,7 @@ function testView() {
   if (!q) {
     const summary = skipped
       ? '<h2>Đã tự ôn</h2><p class="sub">Bạn đã xem lời trước khi trả lời nên lượt này không tính điểm.</p>'
-      : `<h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p>`
+      : `<h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">${score === questions.length ? 'Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p>`
     return `<div class="result">${summary}<button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
   }
   const status = answer !== null ? '' : !q.picks.length ? 'Câu này chưa có đủ lựa chọn. Xem lời để tự ôn.'
