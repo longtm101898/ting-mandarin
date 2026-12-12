@@ -49,7 +49,7 @@ function start(button) {
   button.classList.add('playing')
   return true
 }
-export function speak(text, button, voice, fallback) {
+export function speak(text, button, voice, fallback, completed) {
   if (!start(button)) return
   const run = version
   const u = new SpeechSynthesisUtterance(text)
@@ -57,21 +57,24 @@ export function speak(text, button, voice, fallback) {
   if (voice) u.voice = voice
   u.rate = slow ? 0.64 : 0.91
   // Some engines deliver callbacks after cancel(), or never start at all.
-  function finish(failed) {
+  let started = false
+  function finish(callback) {
     if (run !== version) return
     stop()
-    if (failed && button.isConnected) fallback()
+    if (button.isConnected) callback?.()
   }
   u.onstart = () => {
-    if (run === version) clearTimeout(speechTimer)
+    if (run !== version) return
+    started = true
+    clearTimeout(speechTimer)
   }
-  u.onend = () => finish(false)
-  u.onerror = (e) => finish(!['interrupted', 'canceled'].includes(e.error))
-  speechTimer = setTimeout(() => finish(true), 4500)
+  u.onend = () => finish(completed && !started ? fallback : completed)
+  u.onerror = (e) => finish(['interrupted', 'canceled'].includes(e.error) ? null : fallback)
+  speechTimer = setTimeout(() => finish(fallback), 4500)
   try {
     speechSynthesis.speak(u)
   } catch {
-    finish(true)
+    finish(fallback)
   }
 }
 export function play(ids, button, { fail, finish, slowClip }) {
@@ -99,7 +102,7 @@ export function play(ids, button, { fail, finish, slowClip }) {
       else loadFailed = true
     }
     player.onended = () => {
-      if (run !== version) return
+      if (run !== version || !started || !player.ended) return
       row?.classList.remove('playing')
       if (++index >= ids.length) {
         stop()
@@ -111,7 +114,7 @@ export function play(ids, button, { fail, finish, slowClip }) {
     // Buffer on the same audio element during the listening pause, without a duplicate fetch.
     player.preload = wait ? 'auto' : 'none'
     const revision = clipVersions[id]
-    player.src = '/voice/' + id + '.mp3' + (revision ? '?v=' + revision : '')
+    player.src = revision ? `/voice/revised/${id}-${revision}.mp3` : `/voice/${id}.mp3`
     const begin = () => {
       if (run !== version) return
       delay = null

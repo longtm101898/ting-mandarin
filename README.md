@@ -49,7 +49,7 @@ sh compile.sh
 
 - `course.txt`, `goals.txt` và `situations.json` chứa hội thoại, mục tiêu và tình huống thực hành.
 - `web/` chứa giao diện, trình phát và tài nguyên hiển thị. Thông tin giấy phép nằm trong [Manrope](web/Manrope-LICENSE.txt) và [MeloTTS](web/MeloTTS-LICENSE.txt).
-- `clips/` chứa giọng đọc mẫu theo số thứ tự của câu. [Thông tin 14 câu thu lại](clips/mainland.json) gồm nội dung, Pinyin, SHA-256 và nguồn mô hình: [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) (Apache-2.0, 13 câu) và [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) (MIT, câu 269). Âm thanh được tổng hợp ngoại tuyến; không đóng gói mô hình. Khi thay bản đọc, giữ nguyên ID câu và cập nhật thông tin đối chiếu để tránh phát bản cũ từ bộ nhớ đệm.
+- `clips/` chứa giọng đọc mẫu theo số thứ tự của câu. [Thông tin 14 câu thu lại](clips/mainland.json) gồm nội dung, Pinyin, SHA-256 và nguồn mô hình: [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) (Apache-2.0, 13 câu) và [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) (MIT, câu 269). Âm thanh được tổng hợp ngoại tuyến; không đóng gói mô hình. Bản đọc mới nằm trong `clips/mainland/` và dùng URL riêng theo mã băm. Giữ nguyên bản gốc và ID câu để các tab mở trước khi cập nhật vẫn phát đúng lời thoại cũ.
 - `build.mjs` đóng gói tài nguyên và mã máy chủ vào `dist/server/index.js`.
 
 ## Triển khai

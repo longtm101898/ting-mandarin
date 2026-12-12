@@ -48,12 +48,22 @@ async function testKeyboard(page, host) {
   await focused('.sheet [data-i="1"][data-btn="audio"]')
   assert.equal(await masked.getAttribute('aria-describedby'), 'pinyin-1')
   await page.locator('#pinyin-1[lang="zh-Latn"]').waitFor()
+  const hear = async () => {
+    assert.equal(await page.locator('[data-btn="choose"]:visible').count(), 0)
+    await press('.question [data-btn="audio"]')
+    await page.locator('[data-btn="choose"]').first().waitFor()
+    await focused('.question [data-btn="audio"]')
+    await page.keyboard.press('Tab')
+    await focused('[data-btn="choose"]')
+  }
   await press('[data-btn="mode"][data-i="2"]')
+  await hear()
   await press('[data-btn="choose"]')
   await focused('[data-btn="advance"][aria-describedby="scoreVerdict scoreMeaning"]')
   await page.keyboard.press('Enter')
   await focused('.question [data-btn="audio"]')
   assert.match(await page.locator('#questionPrompt').textContent(), /2\/2/)
+  await hear()
   await press('[data-btn="choose"]')
   await press('[data-btn="advance"]')
   await focused('.result h2')
@@ -138,7 +148,7 @@ async function testPlayback(page, host) {
 
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  await page.route('**/voice/82.mp3*', async (route) => {
+  await page.route('**/voice/revised/82-*.mp3', async (route) => {
     await gate
     await route.fulfill({ status: 503 }).catch(() => {})
   })
@@ -147,7 +157,7 @@ async function testPlayback(page, host) {
   await query.waitFor()
   const count = await page.locator('#lookupCount[role="status"]').elementHandle()
   await query.fill('huo che zhan')
-  const pending = page.waitForRequest('**/voice/82.mp3*')
+  const pending = page.waitForRequest('**/voice/revised/82-*.mp3')
   await page.locator('[data-btn="audio"][data-i="82"]').press('Enter')
   await pending
   await query.fill('ni hao')

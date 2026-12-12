@@ -387,7 +387,7 @@ async function testNotebookPlayback(browser, host) {
       Object.assign(state, route.request().postDataJSON())
       return route.fulfill({ json: { ok: true } })
     })
-    await page.route('**/voice/82.mp3*', async (route) => {
+    await page.route('**/voice/revised/82-*.mp3', async (route) => {
       await stalled
       await route.continue().catch(() => {})
     })
@@ -404,7 +404,7 @@ async function testNotebookPlayback(browser, host) {
     const rows = page.locator('#savedList .savedRow')
     const save = (id) => rows.locator(`[data-btn="save"][data-i="${id}"]`)
     const audio = rows.locator('[data-btn="audio"][data-i="82"]')
-    const pending = page.waitForRequest('**/voice/82.mp3*')
+    const pending = page.waitForRequest('**/voice/revised/82-*.mp3')
     await audio.tap()
     await pending
     await search.focus()

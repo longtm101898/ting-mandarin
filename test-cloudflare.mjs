@@ -10,7 +10,7 @@ assert.match(index, /data-cloudflare="(sync|local)"/)
 assert.ok(!index.includes('__TING_RELEASE__'))
 const release = /src="\/(release-[A-Za-z0-9_-]{43})\/app\.js"/.exec(index)?.[1]
 assert.ok(release)
-assert.equal(read('_headers').toString(), '/' + release + '/*\n  Cache-Control: private, max-age=31536000, immutable\n')
+assert.equal(read('_headers').toString(), '/' + release + '/*\n  Cache-Control: private, max-age=31536000, immutable\n/voice/revised/*\n  Cache-Control: private, max-age=31536000, immutable\n')
 const app = read(release + '/app.js').toString()
 for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wasm', 'situations.json']) {
   const path = '/' + release + '/' + dependency
@@ -28,8 +28,13 @@ for (const path of ['manrope-latin-wght-normal.woff2', 'taipei.webp', 'taipei-sm
   assert.deepEqual(read(release + '/' + path), read(path))
 }
 const player = read(release + '/player.js').toString()
-for (const [id, { sha256 }] of Object.entries(JSON.parse(fs.readFileSync('clips/mainland.json', 'utf8')).clips))
-  assert.ok(player.includes(JSON.stringify(id) + ':"' + sha256.slice(0, 16) + '"'))
+for (const [id, { sha256 }] of Object.entries(JSON.parse(fs.readFileSync('clips/mainland.json', 'utf8')).clips)) {
+  const revision = sha256.slice(0, 16)
+  assert.ok(player.includes(JSON.stringify(id) + ':"' + revision + '"'))
+  const revised = read('voice/revised/' + id + '-' + revision + '.mp3')
+  assert.deepEqual(revised, fs.readFileSync('clips/mainland/' + id + '.mp3'))
+  assert.notDeepEqual(revised, read('voice/' + id + '.mp3'))
+}
 assert.equal(JSON.parse(read('course.json')).length, 30)
 assert.equal(JSON.parse(read('situations.json')).scenes.length, 12)
 assert.ok(WebAssembly.validate(read('course.wasm')))

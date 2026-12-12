@@ -163,8 +163,14 @@ for (const [id, { text, sha256 }] of Object.entries(updates)) {
   assert.equal(phrases[id][0], text)
   const hash = sha256.slice(0, 16)
   assert.ok(player.includes(JSON.stringify(id) + ':"' + hash + '"'))
-  const clip = await get('voice/' + id + '.mp3?v=' + hash)
+  const clip = await get('voice/revised/' + id + '-' + hash + '.mp3')
+  assert.equal(clip.status, 200)
+  assert.equal(clip.headers.get('cache-control'), 'private, max-age=31536000, immutable')
   assert.equal(createHash('sha256').update(Buffer.from(await clip.arrayBuffer())).digest('hex'), sha256)
+  const legacy = await get('voice/' + id + '.mp3')
+  const legacyBytes = Buffer.from(await legacy.arrayBuffer())
+  assert.deepEqual(legacyBytes, fs.readFileSync('clips/' + id + '.mp3'))
+  assert.notEqual(createHash('sha256').update(legacyBytes).digest('hex'), sha256)
 }
 console.log('OK: Mainland lesson, station dialogue and versioned MP3s match the recorded transcripts')
 assert.deepEqual(

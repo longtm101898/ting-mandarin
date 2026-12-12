@@ -37,16 +37,18 @@ for (let id = 0; id < nAudio; id++) {
   addAsset('/voice/' + id + '.mp3', 'audio/mpeg', data)
 }
 // Progress and bookmarks use fixed IDs. Reject drift between replaced clips
-// and transcripts, and only invalidate the MP3s that were actually replaced.
+// and transcripts. Keep unversioned URLs usable by tabs with the legacy course.
 const revisions = JSON.parse(fs.readFileSync('clips/mainland.json', 'utf8')).clips
 const phrases = [...topics.flatMap((topic) => topic.pairs.flat()), null, null, null, null, ...situations.extra]
 const clipVersions = {}
 for (const [id, { text, pinyin, sha256 }] of Object.entries(revisions)) {
-  const file = assets['/voice/' + id + '.mp3']
-  const hash = file && Buffer.from(file.etag.slice(1, -1), 'base64url').toString('hex')
+  const data = fs.readFileSync('clips/mainland/' + id + '.mp3')
+  const hash = createHash('sha256').update(data).digest('hex')
   if (phrases[id]?.[0] !== text || phrases[id]?.[1] !== pinyin || hash !== sha256)
     throw Error('Check audio and transcript for clip ' + id)
-  clipVersions[id] = sha256.slice(0, 16)
+  const revision = sha256.slice(0, 16)
+  clipVersions[id] = revision
+  addAsset('/voice/revised/' + id + '-' + revision + '.mp3', 'audio/mpeg', data)
 }
 addAsset('/situations.json', 'application/json', Buffer.from(JSON.stringify(situations)))
 for (const f of fs.readdirSync('web')) {
@@ -90,7 +92,7 @@ if (cloudflare) {
   // Exact versioned paths let the static assets router attach an immutable cache
   // policy without applying it to unversioned assets, HTML, or account progress.
   fs.rmSync('dist/public', { recursive: true, force: true })
-  fs.mkdirSync('dist/public/voice', { recursive: true })
+  fs.mkdirSync('dist/public/voice/revised', { recursive: true })
   fs.mkdirSync('dist/public' + releasePath, { recursive: true })
   for (const [path, file] of Object.entries(assets)) {
     const data = Buffer.from(file.base64, 'base64')
@@ -99,7 +101,8 @@ if (cloudflare) {
       fs.writeFileSync('dist/public' + releasePath + path, data)
     }
   }
-  fs.writeFileSync('dist/public/_headers', releasePath + '/*\n  Cache-Control: private, max-age=31536000, immutable\n')
+  const immutable = '/*\n  Cache-Control: private, max-age=31536000, immutable\n'
+  fs.writeFileSync('dist/public/_headers', releasePath + immutable + '/voice/revised' + immutable)
   process.exit(0)
 }
 fs.mkdirSync('dist/server', { recursive: true })

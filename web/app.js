@@ -63,7 +63,7 @@ const notes = [
   'Nghe lại một câu cũ và nói theo.',
   'Chạm nút loa, nhại lại từng cụm ba lần rồi nói liền cả câu.',
   'Nghe câu A và tự đáp B. Sau đó đổi vai.',
-  'Không nhìn phiên âm, nói lại cả hai vai.',
+  'Nghe hết câu, chọn đáp án rồi thử nói lại.',
 ]
 const pad = (n) => String(n).padStart(2, '0')
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
@@ -529,14 +529,14 @@ function mistakeBanner() {
 function mainlandVoice(voices) {
   return voices?.find((v) => /^(?:zh(?:[-_]cmn)?|cmn)(?:[-_]Hans)?[-_]CN(?:[-_]|$)/i.test(v.lang))
 }
-function playSequence(ids, button) {
+function playSequence(ids, button, callbacks = {}) {
   if (recorder?.state === 'recording') return
   mine?.pause()
   if (useDevice && ids.length === 1 && mainlandVoice(window.speechSynthesis?.getVoices?.())) {
-    speaker(ids[0], button, true)
+    speaker(ids[0], button, true, callbacks)
     return
   }
-  play(ids, button, { fail: (id) => speaker(id, button) })
+  play(ids, button, { finish: callbacks.finish, fail: (id) => speaker(id, button, false, callbacks) })
 }
 main.addEventListener('input', (e) => {
   if (e.target.matches('.lookupText')) term = e.target.value
@@ -553,16 +553,17 @@ function sentence(i) {
   return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
  <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}" ${masked ? '' : `aria-describedby="pinyin-${i}"`}>${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
-function speaker(id, button, preferClip = false) {
+function speaker(id, button, preferClip = false, { finish, fail } = {}) {
   const text = cue(id)[0]
   if (recorder?.state === 'recording') return
   mine?.pause()
   function fallback() {
     if (!button.isConnected) return
     if (preferClip) {
-      play([id], button, { fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
+      play([id], button, { finish, fail: fail || (() => toast('Không tải được âm thanh. Thử lại sau.')) })
       return
     }
+    if (fail) return fail()
     if (modal.open && $('#recordArea')) {
       $('#external').hidden = false
       return
@@ -575,7 +576,7 @@ function speaker(id, button, preferClip = false) {
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return fallback()
   const voice = mainlandVoice(speechSynthesis.getVoices?.())
   if (!voice) return fallback()
-  speak(text, button, voice, fallback)
+  speak(text, button, voice, fallback, finish)
 }
 function stats() {
   const today = dayNum(),
@@ -665,6 +666,7 @@ let drill = 'dialogue',
   answer = null,
   score = 0
 function toolsBar() {
+  if (practice && drill === 'test') return '<div class="training spread">' + speedButton() + '</div>'
   const ids = Array.from({ length: core.mode(day) < 4 ? 1 : 4 }, (_, j) => core.pair(day, j) * 2).flatMap((i) => [
     i,
     i + 1,
@@ -686,13 +688,13 @@ function training() {
 function sessionView(t, ids) {
   const title = core.mode(day) < 4 ? t.goals[core.mode(day)] : t.scene
   return `<div class="studio"><div class="stack">${training()}<div class="wide">${timeline()}</div></div>
- <div class="stack"><div class="card sheet"><div class="spread"><h2>${t.title}</h2>${drill !== 'test' ? toggle() : ''}</div>
- <p class="muted sub">${title}</p>
+ <div class="stack"><div class="card sheet"><div class="spread"><h2>${drill === 'test' ? 'Kiểm tra nghe' : t.title}</h2>${drill !== 'test' ? toggle() : ''}</div>
+ ${drill === 'test' ? '' : `<p class="muted sub">${title}</p>`}
  <div class="switch" role="group" aria-label="Cách luyện tập">${['Nghe mẫu', 'Đóng vai', 'Kiểm tra'].map((v, i) => `<button aria-pressed="${drill === ['dialogue', 'role', 'test'][i]}" data-btn="mode" data-i="${i}">${v}</button>`).join('')}</div>
  ${toolsBar()}
  ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}</div>
  <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish" aria-haspopup="dialog">${icon('check')}Hoàn thành</button></div>
- <div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>
+ ${drill === 'test' ? '' : `<div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>`}
  <div class="narrow">${timeline()}</div></div></div>`
 }
 function shuffle(list) {
@@ -703,44 +705,97 @@ function shuffle(list) {
   }
   return a
 }
+// Use real translations from this topic, never a random sentence from a different lesson.
+// A two-line day must not be solvable by finding the one translation seen on the home screen.
+function listeningQuestion(id, single) {
+  if (id === 20 || id === 21) {
+    // "Is it fifty?" / "No, fifteen." The polarity of the sentence must not give away the number.
+    const numbers = [[20, '50'], [21, '15'], [23, '120']]
+    const valid = lines[20][0] === '是五十吗' && lines[21][0] === '不是，是十五' && lines[23][0] === '一百二十块'
+    return { id, prompt: 'Bạn nghe thấy số nào?', picks: valid ? shuffle(numbers) : [] }
+  }
+  const start = id - (id % 8)
+  const group = Array.from({ length: 8 }, (_, n) => start + n)
+  const pair = id - (id % 2)
+  const required = single ? [pair, pair + 1] : [id]
+  // Avoid near-equivalent meanings: 15 vs "No, 15"; generic yes; photos vs street photos.
+  const ambiguous = [[19, 21], [59, 61], [177, 179]]
+  const available = group.filter((n) => (single || n % 2 === id % 2) && !required.includes(n))
+  const picks = []
+  for (const n of [...required, ...shuffle(available)]) {
+    const text = lines[n][2]
+    if (!fold(text) || picks.some(([other, label]) =>
+      fold(label) === fold(text) || ambiguous.some((pair) => pair.includes(other) && pair.includes(n))
+    )) {
+      if (required.includes(n)) break
+      continue
+    }
+    picks.push([n, text])
+    if (picks.length === 3) break
+  }
+  // Bad or undersized future data must not offer duplicate answers or a free point.
+  return { id, prompt: 'Bạn nghe thấy gì?', picks: picks.length === 3 ? shuffle(picks) : [] }
+}
 function setMode(i) {
   drill = ['dialogue', 'role', 'test'][i]
   role = 1
   answers.clear()
   quiz = i === 1
   if (i === 2) {
-    const indices = Array.from({ length: core.mode(day) < 4 ? 1 : 4 }, (_, i) => core.pair(day, i) * 2).flatMap(
+    const single = core.mode(day) < 4
+    const indices = Array.from({ length: single ? 1 : 4 }, (_, i) => core.pair(day, i) * 2).flatMap(
       (i) => [i, i + 1],
     )
     round = 0
     score = 0
     answer = null
-    questions = shuffle(indices).map((id) => {
-      const seen = new Set([lines[id][2]])
-      const picks = shuffle(
-        lines
-          .slice(0, 240)
-          .map((_, j) => j)
-          .filter((j) => j % 2 === id % 2 && Math.floor(j / 8) !== Math.floor(id / 8)),
-      )
-        .filter((j) => {
-          if (seen.has(lines[j][2])) return false
-          seen.add(lines[j][2])
-          return true
-        })
-        .slice(0, 2)
-      return { id, picks: shuffle([id, ...picks]) }
-    })
+    questions = shuffle(indices).map((id) => listeningQuestion(id, single))
   }
+}
+function listenForQuiz(button) {
+  const q = questions[round]
+  if (!q || q.id !== Number(button.dataset.i)) return
+  const current = () => button.isConnected && !document.hidden && questions[round] === q
+  playSequence([q.id], button, {
+    finish() {
+      if (!current() || !q.picks.length) return
+      if (answer !== null) {
+        $('#listenStatus').textContent = ''
+        return
+      }
+      q.played = true
+      // Keep focus on the playback control. Replays and cancellations cannot record a grade.
+      $('#quizOptions').hidden = false
+      $('#listenStatus').textContent = 'Chọn đáp án phù hợp nhất.'
+    },
+    fail() {
+      if (current()) $('#listenStatus').textContent = q.played || answer !== null
+        ? 'Chưa phát lại được. Bạn có thể thử lại.'
+        : 'Chưa phát được câu này. Bạn có thể thử lại hoặc xem lời để tự ôn.'
+    },
+  })
 }
 function testView() {
   const q = questions[round]
-  if (!q)
-    return `<div class="result"><h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Bạn đã nhận ra tất cả các câu. Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p><button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
-  return `<div class="question"><p id="questionPrompt">Câu ${round + 1}/${questions.length} · Bạn nghe thấy gì?</p>
- <button class="primary" aria-describedby="questionPrompt" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
- ${q.picks.map((j) => `<button class="option ${answer === null ? '' : j === q.id ? 'right' : answer === j ? 'wrong' : ''}" ${answer === null ? '' : 'disabled'} data-i="${j}" data-btn="choose">${lines[j][2]} ${answer !== null && j === q.id ? icon('check') : ''}</button>`).join('')}
- ${answer !== null ? `<div class="feedback"><b id="scoreVerdict">${q.id === answer ? 'Đúng rồi!' : 'Nghe lại câu này nhé.'}</b><p lang="zh-Latn">${lines[q.id][1]}</p><p id="scoreMeaning">${lines[q.id][2]}</p><button class="outline" aria-describedby="scoreVerdict scoreMeaning" data-btn="advance">${round + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button></div>` : ''}</div>`
+  const skipped = questions.some((item) => item.skipped)
+  if (!q) {
+    const summary = skipped
+      ? '<h2>Đã tự ôn</h2><p class="sub">Bạn đã xem lời trước khi trả lời nên lượt này không tính điểm.</p>'
+      : `<h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p>`
+    return `<div class="result">${summary}<button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
+  }
+  const status = answer !== null ? '' : !q.picks.length ? 'Câu này chưa có đủ lựa chọn. Xem lời để tự ôn.'
+    : q.played ? 'Chọn đáp án phù hợp nhất.' : 'Nghe hết câu để mở các lựa chọn.'
+  const verdict = q.skipped ? 'Tự ôn · Không tính điểm' : q.id === answer ? 'Đúng rồi!' : 'Nghe lại câu này nhé.'
+  return `<div class="question"><p id="questionPrompt">Câu ${round + 1}/${questions.length} · ${q.prompt}</p>
+ <button class="primary" aria-describedby="questionPrompt listenStatus" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
+ <p class="small" role="status" id="listenStatus">${status}</p>
+ <div id="quizOptions" ${q.played && !q.skipped ? '' : 'hidden'}>
+ ${q.picks.map(([j, label]) => `<button class="option ${answer === null ? '' : j === q.id ? 'right' : answer === j ? 'wrong' : ''}" ${answer === null ? '' : 'disabled'} data-i="${j}" data-btn="choose">${label} ${answer !== null && j === q.id ? icon('check') : ''}</button>`).join('')}
+ </div>
+ ${answer === null
+    ? `<button class="link" data-btn="skipQuiz">Xem lời (không tính điểm cả lượt)</button>`
+    : `<div class="feedback"><b id="scoreVerdict">${verdict}</b><p lang="zh-Latn">${lines[q.id][1]}</p><p id="scoreMeaning">${lines[q.id][2]}</p><button class="outline" aria-describedby="scoreVerdict scoreMeaning" data-btn="advance">${round + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button></div>`}</div>`
 }
 function clock() {
   return pad(Math.floor((1800 - elapsed) / 60)) + ':' + pad((1800 - elapsed) % 60)
@@ -1118,7 +1173,7 @@ function render({ keepMode = false, focus } = {}) {
     $('.lookupText').value = term
     updateLookup()
   }
-  const title = view === 'home' ? `Ngày ${pad(day)} · ${course[core.topic(day)].title}`
+  const title = view === 'home' ? `Ngày ${pad(day)} · ${practice && drill === 'test' ? 'Kiểm tra nghe' : course[core.topic(day)].title}`
     : location.hash === '#lookup' ? 'Tra câu' : main.querySelector('h1').textContent
   document.title = title + ' · Tīng'
   main.setAttribute('aria-label', title)
@@ -1517,7 +1572,8 @@ document.addEventListener('click', (event) => {
       else render()
       break
     case 'audio':
-      playSequence([i], btn)
+      if (btn.closest('.question')) listenForQuiz(btn)
+      else playSequence([i], btn)
       break
     case 'tone':
       playSequence([240 + i], btn)
@@ -1531,16 +1587,24 @@ document.addEventListener('click', (event) => {
       answers.clear()
       render()
       break
-    case 'choose':
+    case 'skipQuiz':
       if (answer !== null || !questions[round]) break
+      questions[round].skipped = true
+      answer = -1
+      render({ focus: '[data-btn="advance"]' })
+      break
+    case 'choose': {
+      const q = questions[round]
+      if (answer !== null || !q?.played || !q.picks.some(([id]) => id === i)) break
       answer = i
-      const correct = questions[round].id === i
+      const correct = q.id === i
       if (correct) score++
-      const delta = { ['m' + questions[round].id]: correct ? 0 : dayNum() }
-      if (round === questions.length - 1) delta['q' + day] = score
+      const delta = { ['m' + q.id]: correct ? 0 : dayNum() }
+      if (round === questions.length - 1 && !questions.some((item) => item.skipped)) delta['q' + day] = score
       save(delta)
       render({ focus: '[data-btn="advance"]' })
       break
+    }
     case 'advance':
       answer = null
       round++
