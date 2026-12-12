@@ -126,10 +126,23 @@ let course,
 let sessionDay = read('ting.session', 0),
   answers = new Set(),
   quiz = false
+function avoidCoveringFocus() {
+  const notice = $('#toast'), active = document.activeElement
+  if (!notice.textContent || !active || active === document.body || active === main || modal.open) return
+  const box = notice.getBoundingClientRect(), focus = active.getBoundingClientRect()
+  if (box.top < focus.bottom && box.bottom > focus.top && box.left < focus.right && box.right > focus.left)
+    notice.classList.toggle('atTop')
+}
+document.addEventListener('focusin', () => {
+  if ($('#toast').textContent) requestAnimationFrame(avoidCoveringFocus)
+})
 function toast(msg) {
   clearTimeout(toastTimer)
-  $('#toast').textContent = msg
-  toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2700)
+  const notice = $('#toast')
+  notice.classList.remove('atTop')
+  notice.textContent = msg
+  avoidCoveringFocus()
+  toastTimer = setTimeout(() => (notice.textContent = ''), 2700)
 }
 function progressToast(success) {
   if (savedOnDevice || (connected && !busy)) toast(success)
@@ -343,6 +356,7 @@ async function sync(refresh = false) {
   }
 }
 function header() {
+  const streak = core.streak(dayNum())
   $('nav').innerHTML = nav
     .map(
       ([id, str]) =>
@@ -350,7 +364,7 @@ function header() {
     )
     .join('')
   $('#profile').innerHTML =
-    `<button class="streak" data-btn="history" aria-label="Chuỗi ngày học">${fire} ${core.streak(dayNum())} ngày</button><button data-btn="profile" aria-label="Hồ sơ và cài đặt" class="avatar">L</button>`
+    `<button class="streak" data-btn="history" aria-label="Chuỗi ngày học: ${streak} ngày">${fire} ${streak} ngày</button><button data-btn="profile" aria-label="Hồ sơ và cài đặt" aria-haspopup="dialog" class="avatar">L</button>`
 }
 let situations = [],
   scene = -1,
@@ -390,7 +404,7 @@ function scenarioTile(index, compact = false) {
     resume = restoreConversation(index).length
   return `<a class="travelTile ${compact ? 'compact' : ''} color-${index % 4}" href="#talk-${index + 1}">
  <div class="spot">${draw(s.art)}</div>
- <div><small>${compact ? 'Thực hành theo tình huống' : s.where}</small><h3>${s.title}</h3><span>${resume ? 'Tiếp tục lượt ' + (resume + 1) + '/' + s.turns.length : state['c' + index] ? icon('check') + ' Đã luyện' : s.turns.length + ' lượt đối đáp'}</span></div></a>`
+ <div><small>${compact ? 'Thực hành theo tình huống' : s.where}</small><h2>${s.title}</h2><span>${resume ? 'Tiếp tục lượt ' + (resume + 1) + '/' + s.turns.length : state['c' + index] ? icon('check') + ' Đã luyện' : s.turns.length + ' lượt đối đáp'}</span></div></a>`
 }
 function phraseLink(i) {
   if (i < 240) {
@@ -413,13 +427,16 @@ function lookupMatches() {
     )
 }
 function lookupRows(ids) {
-  return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
+  return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" aria-haspopup="dialog" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
 }
 const lookupCount = (count) => count ? `${Math.min(count, lookupLimit)}/${count} câu phù hợp` : 'Không tìm thấy. Thử “tàu”, “ni3 hao3” hoặc “車站”.'
-function quickLookup() {
+function updateLookup() {
+  // Keep the live count mounted while replacing the results it describes.
   const ids = lookupMatches()
-  return `<div class="spread"><p class="small sub" id="lookupCount" role="status">${lookupCount(ids.length)}</p>${ids.length ? speedButton() : ''}</div>
- <div id="lookupRows">${lookupRows(ids.slice(0, lookupLimit))}</div>${ids.length > lookupLimit ? '<button class="outline full sub" data-btn="moreLines">Xem thêm</button>' : ''}`
+  if ($('#lookupRows .playing')) stop()
+  $('#lookupCount').textContent = lookupCount(ids.length)
+  $('#lookupPace').innerHTML = ids.length ? speedButton() : ''
+  $('#lookupResults').innerHTML = `<div id="lookupRows">${lookupRows(ids.slice(0, lookupLimit))}</div>${ids.length > lookupLimit ? '<button class="outline full sub" data-btn="moreLines">Xem thêm</button>' : ''}`
 }
 function travelHome() {
   const n = situations.filter((s, i) => state['c' + i]).length
@@ -430,7 +447,7 @@ function travelHome() {
      ? `<section class="card lookup"><h2>Tra nhanh ${lines.length - 4} câu</h2><div class="fields">
  <input type="search" class="lookupText" aria-label="Tra câu" placeholder="Tiếng Việt, Pinyin hoặc chữ Hán">
  <select aria-label="Chọn chủ đề" id="topicFilter"><option value="">Mọi chủ đề</option>${course.map((t, i) => `<option value="${i + 1}" ${+topicFilter === i + 1 ? 'selected' : ''}>${t.title}</option>`).join('')}</select></div>
- <div id="found">${quickLookup()}</div></section>`
+ <div id="found"><div class="spread"><p class="small sub" id="lookupCount" role="status"></p><span id="lookupPace"></span></div><div id="lookupResults"></div></div></section>`
      : `<div class="spread journeyIntro"><p>Nghe người đối diện, tự trả lời rồi so với câu mẫu.</p><b>${n}/${situations.length} tình huống</b></div>
  <div class="journeys">${situations.map((_, i) => scenarioTile(i)).join('')}</div>`
  }`
@@ -447,7 +464,7 @@ function paintBookmark(button, kept) {
 }
 function lineControls(id, allowMic = false) {
   return `<div class="miniActions"><button class="listen" data-btn="audio" data-i="${id}" aria-label="Nghe mẫu">${icon('sound')}</button>
- ${allowMic ? `<button class="listen" data-btn="sample" data-i="${id}" aria-label="Ghi âm câu của bạn">${icon('mic')}</button>` : ''}
+ ${allowMic ? `<button class="listen" data-btn="sample" aria-haspopup="dialog" data-i="${id}" aria-label="Ghi âm câu của bạn">${icon('mic')}</button>` : ''}
  ${bookmarkButton(id)}</div>`
 }
 const speedLabel = () => slow ? 'Chậm · 0,7×' : 'Thường · 1×'
@@ -463,11 +480,11 @@ function speakView() {
     step = walk.length,
     done = step === s.turns.length
   const back = `<div class="spread sceneLinks"><a href="#talk">${icon('list')}Tình huống</a>${speedButton()}</div>`
-  const title = `<div class="sceneHeading color-${scene % 4}"><div class="spot">${draw(s.art)}</div><div><small>${s.where}</small><h2>${s.title}</h2></div></div>`
+  const title = `<div class="sceneHeading color-${scene % 4}"><div class="spot">${draw(s.art)}</div><div><small>${s.where}</small><h1>${s.title}</h1></div></div>`
   if (done) {
     return `<div class="content">${back}<div class="card conversation">${title}
-  <div class="spread sceneResult"><h3>Đã luyện ${step} lượt</h3>${sequenceControl(walk.flat(), 'Nghe cả đoạn')}</div>
-  ${walk.map(([q, r]) => `<div class="reviewDialogue">${[q, r].map((id, j) => `<div data-sound="${id}" class="speechLine"><div><small>${j ? 'Bạn' : s.role}</small><b>${cue(id)[1]}</b>${cue(id)[2]}</div>${lineControls(id, j)}</div>`).join('')}</div>`).join('')}
+  <div class="spread sceneResult"><h2>Đã luyện ${step} lượt</h2>${sequenceControl(walk.flat(), 'Nghe cả đoạn')}</div>
+  ${walk.map(([q, r]) => `<div class="reviewDialogue">${[q, r].map((id, j) => `<div data-sound="${id}" class="speechLine"><div><small>${j ? 'Bạn' : s.role}</small><b lang="zh-Latn">${cue(id)[1]}</b>${cue(id)[2]}</div>${lineControls(id, j)}</div>`).join('')}</div>`).join('')}
   <div class="spread sceneFoot"><button class="outline" data-btn="repeatScene">Luyện lại</button><a class="primary" href="#talk-${((scene + 1) % situations.length) + 1}">Tình huống khác</a></div></div></div>`
   }
   const [q, ...replies] = s.turns[step]
@@ -475,12 +492,12 @@ function speakView() {
   return `<div class="content">${back}<section class="card conversation">${title}
  <div class="turn"><b>Lượt ${step + 1} / ${s.turns.length}</b><div>${s.turns.map((_, i) => `<i class="${i < step ? 'pastTurn' : i === step ? 'thisTurn' : ''}"></i>`).join('')}</div></div>
  <section class="questionBubble"><div class="spread"><div><small>${s.role}</small>
- <h2>${showQuestion || current ? cue(q)[1] : 'Nghe và thử đoán nghĩa'}</h2></div>${lineControls(q)}</div>
+ <h2>${showQuestion || current ? `<span lang="zh-Latn">${cue(q)[1]}</span>` : 'Nghe và thử đoán nghĩa'}</h2></div>${lineControls(q)}</div>
  ${showQuestion || current ? `<p>${cue(q)[2]}</p>` : '<button class="link" data-btn="prompt">Xem lời thoại</button>'}</section>
  <div class="reply"><b>Đến lượt bạn</b>
  ${
    current
-     ? `<div class="speechLine"><div><b>${cue(chosen)[1]}</b>${cue(chosen)[2]}</div>${lineControls(chosen, true)}</div><button class="link" data-btn="retrySpeak">${icon('replay')}Thử nói lại</button>`
+     ? `<div class="speechLine"><div><b lang="zh-Latn">${cue(chosen)[1]}</b>${cue(chosen)[2]}</div>${lineControls(chosen, true)}</div><button class="link" data-btn="retrySpeak">${icon('replay')}Thử nói lại</button>`
      : `<p class="muted">Hãy nói bằng tiếng Trung trước, rồi chạm vào ý bạn chọn để xem câu mẫu.</p>
  ${replies.map((id) => `<button class="answerIdea" data-btn="say" data-i="${id}">${cue(id)[2]}${icon('eye')}</button>`).join('')}`
  }</div>
@@ -517,15 +534,15 @@ main.addEventListener('input', (e) => {
   else if (e.target.id === 'topicFilter') topicFilter = e.target.value
   else return
   lookupLimit = 12
-  $('#found').innerHTML = quickLookup()
+  updateLookup()
 })
 
 const saved = () => lines.map((_, i) => i).filter((i) => state['s' + i])
 function sentence(i) {
   const [, py, vi] = lines[i],
     masked = quiz && i % 2 === (practice ? role : 1) && !answers.has(i)
-  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
- <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}">${icon('sound')}</button>${bookmarkButton(i)}</div>`
+  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
+ <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}" ${masked ? '' : `aria-describedby="pinyin-${i}"`}>${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
 function speaker(id, button, preferClip = false) {
   const text = cue(id)[0]
@@ -562,7 +579,7 @@ function stats() {
     pct = Math.round((n * 100) / 180)
   return `<div class="card stats"><div class="spread"><h2 class="label"><a href="#bar">${icon('bar')}Tiến độ của bạn</a></h2><strong>${pct}%</strong></div><div class="progress"><div style="width:${(n * 100) / 180}%"></div></div><div class="muted">Đã hoàn thành <b>${n}/180</b> ngày</div>
  <div class="week"><div class="spread"><h3>Tuần này</h3><span class="small">${days.filter((d) => core.active(d)).length}/7 ngày</span></div>
- <div class="days">${days.map((d, i) => `<div class="${d === today ? 'now' : ''}">${i === 6 ? 'CN' : 'T' + (i + 2)}<span class="circle ${core.active(d) ? 'done' : ''}" aria-label="${when(d)}">${core.active(d) ? icon('check') : date(d).getUTCDate()}</span></div>`).join('')}</div></div></div>`
+ <div class="days">${days.map((d, i) => `<div class="${d === today ? 'now' : ''}">${i === 6 ? 'CN' : 'T' + (i + 2)}<span role="img" class="circle ${core.active(d) ? 'done' : ''}" aria-label="${when(d)}${d === today ? ', hôm nay' : ''}${core.active(d) ? ', đã hoàn thành bài' : ''}">${core.active(d) ? icon('check') : date(d).getUTCDate()}</span></div>`).join('')}</div></div></div>`
 }
 function quizStats() {
   const results = Object.keys(state)
@@ -621,7 +638,7 @@ function historyView() {
    .map(([v, k]) => `<div class="card"><small>${k}</small><h2>${v}</h2></div>`)
    .join('')}</section>
  <div class="grid"><section class="card"><div class="spread"><button class="calBtn" data-btn="calendar" data-i="-1" aria-label="Tháng trước" ${calendarMonth <= -120 ? 'disabled' : ''}>‹</button><h2>${monthName}</h2><button class="calBtn" data-btn="calendar" data-i="1" aria-label="Tháng sau" ${calendarMonth >= 0 ? 'disabled' : ''}>›</button></div>
- <div class="cal">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => `<b>${x}</b>`).join('')}${'<span></span>'.repeat(start - first)}${dates.map((n) => `<button aria-label="${when(n)} · ${byDay[n]?.length || 0} bài" aria-pressed="${n === picked}" data-btn="date" data-i="${n}" ${n > today ? 'disabled' : ''} class="${byDay[n] ? 'done' : state['t' + n] || state['h' + n] ? 'partial' : ''}">${n - start + 1}</button>`).join('')}</div>
+ <div class="cal">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => `<b>${x}</b>`).join('')}${'<span></span>'.repeat(start - first)}${dates.map((n) => `<button aria-label="${when(n)} · ${byDay[n]?.length || 0} bài${!byDay[n] && (state['t' + n] || state['h' + n]) ? ', đã luyện' : ''}" ${n === today ? 'aria-current="date"' : ''} aria-pressed="${n === picked}" data-btn="date" data-i="${n}" ${n > today ? 'disabled' : ''} class="${byDay[n] ? 'done' : state['t' + n] || state['h' + n] ? 'partial' : ''}">${n - start + 1}</button>`).join('')}</div>
  <div class="legend"><span>Đã luyện</span><span>Đã hoàn thành bài</span></div></section>
  <aside class="stack"><section class="card"><h2>${when(picked)}</h2><p class="muted sub">${duration(state['t' + picked] || 0)} bấm giờ · ${lessons.length} bài hoàn thành</p>
  ${scenesOfDay.map((i) => `<a class="past" href="#talk-${i + 1}">${icon('talk')}${situations[i].title}</a>`).join('')}
@@ -646,18 +663,18 @@ function toolsBar() {
     i,
     i + 1,
   ])
-  return `<div class="training spread">${!quiz && (!practice || drill === 'dialogue') ? sequenceControl(ids, 'Nghe cả đoạn') : ''}${speedButton()}<button class="link" data-btn="record">${icon('mic')}Luyện nói</button></div>`
+  return `<div class="training spread">${!quiz && (!practice || drill === 'dialogue') ? sequenceControl(ids, 'Nghe cả đoạn') : ''}${speedButton()}<button class="link" data-btn="record" aria-haspopup="dialog">${icon('mic')}Luyện nói</button></div>`
 }
 function training() {
   const ph = core.phase(elapsed),
     tone = day === 1 && ph === 0
   const prev = day > 1 ? core.pair(day - 1, 0) * 2 : 0
   return `<div class="session">
- <div class="spread"><span class="badge">NGÀY ${pad(day)}</span><button class="small" data-btn="stop" aria-label="Đóng buổi học">${icon('close')}</button></div>
- <div class="spread"><h2>${ph === 4 ? 'Đã đủ 30 phút' : tone ? 'Bốn thanh điệu' : steps[ph]}</h2><div class="row"><strong id="time">${clock()}</strong>${ph < 4 ? `<button class="pause" aria-label="${running ? 'Tạm dừng' : 'Tiếp tục'}" data-btn="pause">${icon(running ? 'pause' : 'play')}</button>` : ''}</div></div>
+ <div class="spread"><h1 class="badge">NGÀY ${pad(day)}</h1><button class="small" data-btn="stop" aria-label="Đóng buổi học">${icon('close')}</button></div>
+ <div class="spread"><h2>${ph === 4 ? 'Đã đủ 30 phút' : tone ? 'Bốn thanh điệu' : steps[ph]}</h2><div class="row"><strong id="time" role="timer" aria-label="Thời gian còn lại">${clock()}</strong>${ph < 4 ? `<button class="pause" aria-label="${running ? 'Tạm dừng' : 'Tiếp tục'}" data-btn="pause">${icon(running ? 'pause' : 'play')}</button>` : ''}</div></div>
  <div class="timerline"><div style="width:${elapsed / 18}%"></div></div>
  <p>${tone ? 'Chạm từng âm để nghe. Nhại lại theo đường giọng bên dưới.' : ph === 4 ? 'Bạn có thể kết thúc buổi học khi đã sẵn sàng.' : notes[ph]}</p>
- ${tone ? `<div class="tones">${['mā', 'má', 'mǎ', 'mà'].map((x, i) => `<button data-btn="tone" data-i="${i}"><svg viewBox="0 0 42 23"><path d="${['M4 4H38', 'M4 18L38 3', 'M4 10Q17 32 38 3', 'M4 3L38 20'][i]}" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round"/></svg>${x}<small>${['Ngang', 'Lên', 'Hạ rồi lên', 'Xuống'][i]}</small></button>`).join('')}</div>` : ph === 0 ? `<button class="outline" data-btn="audio" data-i="${prev}">${icon('sound')}Nghe câu ngày ${day - 1}</button>` : ''}
+ ${tone ? `<div class="tones">${['mā', 'má', 'mǎ', 'mà'].map((x, i) => `<button data-btn="tone" data-i="${i}"><svg aria-hidden="true" viewBox="0 0 42 23"><path d="${['M4 4H38', 'M4 18L38 3', 'M4 10Q17 32 38 3', 'M4 3L38 20'][i]}" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round"/></svg><span lang="zh-Latn">${x}</span><small>${['Ngang', 'Lên', 'Hạ rồi lên', 'Xuống'][i]}</small></button>`).join('')}</div>` : ph === 0 ? `<button class="outline" data-btn="audio" data-i="${prev}">${icon('sound')}Nghe câu ngày ${day - 1}</button>` : ''}
  </div>`
 }
 function sessionView(t, ids) {
@@ -665,10 +682,10 @@ function sessionView(t, ids) {
   return `<div class="studio"><div class="stack">${training()}<div class="wide">${timeline()}</div></div>
  <div class="stack"><div class="card sheet"><div class="spread"><h2>${t.title}</h2>${drill !== 'test' ? toggle() : ''}</div>
  <p class="muted sub">${title}</p>
- <div class="switch">${['Nghe mẫu', 'Đóng vai', 'Kiểm tra'].map((v, i) => `<button aria-pressed="${drill === ['dialogue', 'role', 'test'][i]}" data-btn="mode" data-i="${i}">${v}</button>`).join('')}</div>
+ <div class="switch" role="group" aria-label="Cách luyện tập">${['Nghe mẫu', 'Đóng vai', 'Kiểm tra'].map((v, i) => `<button aria-pressed="${drill === ['dialogue', 'role', 'test'][i]}" data-btn="mode" data-i="${i}">${v}</button>`).join('')}</div>
  ${toolsBar()}
  ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}</div>
- <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish">${icon('check')}Hoàn thành</button></div>
+ <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish" aria-haspopup="dialog">${icon('check')}Hoàn thành</button></div>
  <div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>
  <div class="narrow">${timeline()}</div></div></div>`
 }
@@ -714,10 +731,10 @@ function testView() {
   const q = questions[round]
   if (!q)
     return `<div class="result"><h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Bạn đã nhận ra tất cả các câu. Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p><button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
-  return `<div class="question"><p>Câu ${round + 1}/${questions.length} · Bạn nghe thấy gì?</p>
- <button class="primary" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
+  return `<div class="question"><p id="questionPrompt">Câu ${round + 1}/${questions.length} · Bạn nghe thấy gì?</p>
+ <button class="primary" aria-describedby="questionPrompt" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
  ${q.picks.map((j) => `<button class="option ${answer === null ? '' : j === q.id ? 'right' : answer === j ? 'wrong' : ''}" ${answer === null ? '' : 'disabled'} data-i="${j}" data-btn="choose">${lines[j][2]} ${answer !== null && j === q.id ? icon('check') : ''}</button>`).join('')}
- ${answer !== null ? `<div class="feedback" aria-live="polite"><b>${q.id === answer ? 'Đúng rồi!' : 'Nghe lại câu này nhé.'}</b><p>${lines[q.id][1]}</p><p>${lines[q.id][2]}</p><button class="outline" data-btn="advance">${round + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button></div>` : ''}</div>`
+ ${answer !== null ? `<div class="feedback"><b id="scoreVerdict">${q.id === answer ? 'Đúng rồi!' : 'Nghe lại câu này nhé.'}</b><p lang="zh-Latn">${lines[q.id][1]}</p><p id="scoreMeaning">${lines[q.id][2]}</p><button class="outline" aria-describedby="scoreVerdict scoreMeaning" data-btn="advance">${round + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button></div>` : ''}</div>`
 }
 function clock() {
   return pad(Math.floor((1800 - elapsed) / 60)) + ':' + pad((1800 - elapsed) % 60)
@@ -750,11 +767,11 @@ function home() {
  ${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
  <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
  <div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>
- <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
+ <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo" aria-haspopup="dialog">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish" aria-haspopup="dialog">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
  <aside class="stack">${stats()}${mistakeBanner()}${dueBanner()}${timeline()}</aside></div>`
 }
 function mapView() {
-  return `<h1 class="routeTitle">Lộ trình 180 ngày</h1><div class="tabs">${stages.map((s, i) => `<button data-btn="month" data-i="${i}" class="${month === i ? 'selected' : ''}">Tháng ${i + 1}</button>`).join('')}</div>
+  return `<h1 class="routeTitle">Lộ trình 180 ngày</h1><div class="tabs" role="group" aria-label="Tháng học">${stages.map((s, i) => `<button data-btn="month" data-i="${i}" aria-pressed="${month === i}" class="${month === i ? 'selected' : ''}">Tháng ${i + 1}</button>`).join('')}</div>
  <div class="spread sub"><h2>${stages[month]}</h2><b>${core.count(month * 30, 30)}/30</b></div>
  <div class="legend"><span>Bài tiếp theo</span><span>Đã hoàn thành</span></div>
  <div class="lessonGrid">${course
@@ -765,7 +782,7 @@ function mapView() {
        { length: 6 },
        (_, j) => {
          const n = start + j
-         return `<a class="${state['d' + n] ? 'done' : core.next() === n ? 'active' : ''}" href="#day-${n}" aria-label="Ngày ${n}${state['d' + n] ? ', đã hoàn thành' : ''}">${pad(n)}${state['d' + n] ? icon('check') : icon(j === 4 ? 'chat' : j === 5 ? 'list' : 'sound')}</a>`
+         return `<a class="${state['d' + n] ? 'done' : core.next() === n ? 'active' : ''}" href="#day-${n}" ${core.next() === n ? 'aria-current="step"' : ''} aria-label="Ngày ${pad(n)}${state['d' + n] ? ', đã hoàn thành' : ''}">${pad(n)}${state['d' + n] ? icon('check') : icon(j === 4 ? 'chat' : j === 5 ? 'list' : 'sound')}</a>`
        },
      ).join('')}</div></div>`
    })
@@ -790,6 +807,11 @@ function dueBanner() {
     ? `<div class="card recall"><h3>${n} câu đến lúc ôn</h3><p class="small sub">Nghe lại các câu đã lưu trong sổ tay.</p><button class="outline" data-btn="due">Ôn ngay</button></div>`
     : ''
 }
+function adjacentBookmark(row) {
+  const neighbor = row.nextElementSibling || row.previousElementSibling
+  const id = neighbor?.querySelector('[data-btn="save"]')?.dataset.i
+  return $(`#savedList [data-btn="save"][data-i="${id}"]`) || $('[data-btn="filter"]') || $('.empty a')
+}
 function toggleBookmark(id, kept) {
   if (kept !== !!state['s' + id]) save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
   main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => paintBookmark(button, kept))
@@ -801,7 +823,10 @@ function toggleBookmark(id, kept) {
       $('#bookReview').innerHTML = total ? bookReviewHead(due) : ''
       $('[data-btn="filter"]').textContent = bookFilterLabel(total, due)
       if (!kept && Number(playing.dataset.i) !== id) {
-        $(`#savedList [data-sound="${id}"]`)?.closest('.savedRow')?.remove()
+        const row = $(`#savedList [data-sound="${id}"]`)?.closest('.savedRow')
+        const next = row?.contains(document.activeElement) && adjacentBookmark(row)
+        row?.remove()
+        if (next) moveFocus(next)
       }
     }
     // Only the playing row itself needs to wait until the clip finishes.
@@ -841,7 +866,7 @@ function grade(ok) {
   if (ok) reviewed++
   else again++
   flipped = false
-  render()
+  render({ focus: '.flash .listen, .result h2' })
 }
 function flashView() {
   const item = deck[0]
@@ -851,11 +876,11 @@ function flashView() {
     return `<section class="card result"><h2>Đã ôn ${deckSize} câu</h2><p class="sub">Bạn nhớ ${reviewed} câu. ${again ? 'Còn ' + again + ' câu cần nghe lại.' : 'Các câu đã nhớ sẽ được hẹn ôn lại.'}</p><div class="actions">${dueIds().length ? '<button class="primary" data-btn="due">Ôn tiếp</button>' : ''}<button class="outline" data-btn="enddeck">Về sổ tay</button></div></section>`
   const [, py, vi] = lines[item]
   const gap = Math.floor(core.review(dayNum(), state['r' + item] || 0, 1) / 10) - dayNum()
-  return `<section class="card flash"><div class="spread"><b>Câu ${deckSize - deck.length + 1}/${deckSize}</b><button class="link" data-btn="enddeck">Kết thúc</button></div>
+  return `<section class="card flash"><div class="spread"><b id="flashPosition">Câu ${deckSize - deck.length + 1}/${deckSize}</b><button class="link" data-btn="enddeck">Kết thúc</button></div>
  <div class="progress"><div style="width:${((deckSize - deck.length) * 100) / deckSize}%"></div></div>
- <button class="listen" aria-label="Nghe câu đã lưu" data-btn="audio" data-i="${item}">${icon('sound')}</button>
+ <button class="listen" aria-label="Nghe câu đã lưu" aria-describedby="flashPosition" data-btn="audio" data-i="${item}">${icon('sound')}</button>
  ${speedButton('small')}
- ${flipped ? `<h2>${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">Xem đáp án</button>`}</section>`
+ ${flipped ? `<h2 lang="zh-Latn">${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">Xem đáp án</button>`}</section>`
 }
 const fold = (str) =>
   str
@@ -923,11 +948,47 @@ function bookView() {
 }
 main.addEventListener('input', (e) => {
   if (e.target.matches('.search')) {
+    if ($('#savedList .playing')) stop()
     bookFilter = e.target.value
     $('#savedList').innerHTML = bookList()
   }
 })
-function render({ keepMode = false } = {}) {
+// Native Tab scrolling can leave most of a month or search field clipped at larger text sizes.
+main.addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab') return
+  requestAnimationFrame(() => {
+    main.querySelector('.tabs button:focus, input[type="search"]:focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+})
+// Keep keyboard users in the same task when a view replaces its controls.
+function moveFocus(target) {
+  if (!target.matches('button, a, input, select, [tabindex]')) target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  if (target !== main) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+function restoreFocus(previous, scope, next) {
+  if (!next && previous.isConnected) return
+  const { btn, i } = previous.dataset
+  if (!next && btn) {
+    const id = i === undefined ? '' : `[data-i="${i}"]`
+    next = scope.querySelector(`[data-btn="${btn}"]${id}:not(:disabled)`)
+    if (!next && btn === 'calendar') next = scope.querySelector('[data-btn="date"][aria-pressed="true"]')
+  } else if (!next && previous.matches('a[href^="#"]')) {
+    next = scope.querySelector(`a[href="${previous.getAttribute('href')}"]`)
+  }
+  const row = previous.closest('#savedList .savedRow')
+  if (!next && row) next = adjacentBookmark(row)
+  moveFocus(next || (scope === modal ? modal.querySelector('[data-btn="close"]') : main))
+}
+$('.skipLink').addEventListener('click', (event) => {
+  // A normal fragment jump would replace the route, e.g. #day-5.
+  event.preventDefault()
+  moveFocus(main)
+  main.scrollIntoView({ block: 'start' })
+})
+function render({ keepMode = false, focus } = {}) {
+  const previous = document.activeElement
+  const scope = previous.closest('header') || main
   clearTimeout(syncRenderTimer)
   if (syncViewPending && !practice && !studying && !modal.open) {
     if (view === 'home') applySyncedLesson()
@@ -952,7 +1013,15 @@ function render({ keepMode = false } = {}) {
             ? bookView()
             : mapView()) + `<div class="status"><button data-sync data-btn="sync">${syncText()}</button></div>`
   if ($('.search')) $('.search').value = bookFilter
-  if ($('.lookupText')) $('.lookupText').value = term
+  if ($('.lookupText')) {
+    $('.lookupText').value = term
+    updateLookup()
+  }
+  const title = view === 'home' ? `Ngày ${pad(day)} · ${course[core.topic(day)].title}`
+    : location.hash === '#lookup' ? 'Tra câu' : main.querySelector('h1').textContent
+  document.title = title + ' · Tīng'
+  main.setAttribute('aria-label', title)
+  if (!modal.open) restoreFocus(previous, scope, focus && $(focus))
 }
 function checkpoint() {
   const key = 't' + dayNum(),
@@ -978,7 +1047,9 @@ function pause() {
   }
   running = false
 }
-function route() {
+function route({ initial = false } = {}) {
+  clearTimeout(toastTimer)
+  $('#toast').textContent = ''
   if (practice) pause()
   if (modal.open) modal.close()
   stop()
@@ -1014,13 +1085,15 @@ function route() {
   month = Math.floor((day - 1) / 30)
   elapsed = state['e' + day] || 0
   quiz = view === 'home' && core.mode(day) === 5
-  render()
+  render({ focus: initial ? null : 'main' })
   window.scrollTo(0, 0)
   $('.tabs .selected')?.scrollIntoView({ block: 'nearest', inline: 'center' })
 }
 function openDialog(title, content) {
-  modal.innerHTML = `<div class="dialogHead"><h2>${title}</h2><button aria-label="Đóng" data-btn="close">${icon('close')}</button></div>${content}`
+  const previous = document.activeElement
+  modal.innerHTML = `<div class="dialogHead"><h2 id="dialogTitle">${title}</h2><button aria-label="Đóng" data-btn="close">${icon('close')}</button></div>${content}`
   if (!modal.open) modal.showModal()
+  else restoreFocus(previous, modal)
 }
 function finish() {
   pause()
@@ -1061,9 +1134,9 @@ function recordDialog() {
       : [core.pair(day, 0) * 2, core.pair(day, 0) * 2 + 1]
   openDialog(
     'Luyện nói',
-    `<div id="recordArea"><div class="switch" ${recordOnly ? 'style="display:none"' : ''}>${ids.map((id, k) => `<button data-btn="line" data-i="${id}" aria-pressed="${id === sample}">${k % 2 ? 'B' : 'A'}${ids.length > 2 ? Math.floor(k / 2) + 1 : ''}</button>`).join('')}</div>
- <div class="py">${py}</div><div class="meaning">${vi}</div>
- <div class="spread sub sampleControls"><button data-btn="audio" data-i="${sample}" class="outline" id="sample">${icon('sound')}Nghe mẫu</button>${speedButton('link')}</div>
+    `<div id="recordArea"><div class="switch" role="group" aria-label="Chọn câu luyện nói" ${recordOnly ? 'style="display:none"' : ''}>${ids.map((id, k) => `<button data-btn="line" data-i="${id}" aria-pressed="${id === sample}">${k % 2 ? 'B' : 'A'}${ids.length > 2 ? Math.floor(k / 2) + 1 : ''}</button>`).join('')}</div>
+ <div class="py" id="recordLine" lang="zh-Latn">${py}</div><div class="meaning">${vi}</div>
+ <div class="spread sub sampleControls"><button data-btn="audio" data-i="${sample}" class="outline" id="sample" aria-describedby="recordLine">${icon('sound')}Nghe mẫu</button>${speedButton('link')}</div>
  <div hidden id="external"><a href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(zh)}&op=translate" class="link" target="_blank" rel="noopener">Nghe qua Google Dịch</a></div>
  <div id="micControls"><button class="primary full" data-btn="mic">${icon('mic')}Bắt đầu ghi âm</button></div>
  <div id="micNote" role="status" class="muted sub">Ghi tối đa 15 giây. Nghe lại và so với mẫu. Âm thanh chỉ nằm trên thiết bị và sẽ bị xóa khi đổi câu hoặc đóng cửa sổ.</div></div>`,
@@ -1092,7 +1165,7 @@ function playMine() {
 }
 modal.addEventListener('close', () => {
   endRecording(true)
-  stop()
+  if (modal.querySelector('#recordArea')) stop()
   refreshAfterSync()
 })
 async function recordNow() {
@@ -1108,13 +1181,18 @@ async function recordNow() {
   stop()
   // Do not let sample playback overlap the microphone permission request.
   sampleButton.disabled = true
-  bar.innerHTML = '<b>Đang mở micro…</b>'
+  function controls(html) {
+    const focused = bar.contains(document.activeElement)
+    bar.innerHTML = html
+    if (focused) moveFocus(bar.querySelector('button') || bar)
+  }
+  controls('<b>Đang mở micro…</b>')
   function fail(message) {
     if (micVersion !== version || !modal.open) return
     endRecording(true)
     sampleButton.disabled = false
     note.textContent = message
-    bar.innerHTML = '<button class="outline full" data-btn="mic">Thử lại</button>'
+    controls('<button class="outline full" data-btn="mic">Thử lại</button>')
   }
   let stream
   try {
@@ -1136,13 +1214,13 @@ async function recordNow() {
       sampleButton.disabled = false
       if (parts.length)
         mine = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType || parts[0].type })))
-      bar.innerHTML = `${mine ? `<button class="primary full" data-btn="playmine">${icon('play')}Nghe giọng mình</button>` : ''}<button class="outline full sub" data-btn="mic">Ghi lại</button>`
+      controls(`${mine ? `<button class="primary full" data-btn="playmine">${icon('play')}Nghe giọng mình</button>` : ''}<button class="outline full sub" data-btn="mic">Ghi lại</button>`)
       note.textContent = mine
         ? 'So sánh nhịp và thanh điệu với mẫu. Đóng cửa sổ sẽ xóa bản ghi.'
         : 'Không có âm thanh. Thử ghi lại nhé.'
     }
     rec.start()
-    bar.innerHTML = `<button class="primary full" data-btn="micstop">${icon('pause')}Dừng ghi âm</button>`
+    controls(`<button class="primary full" data-btn="micstop">${icon('pause')}Dừng ghi âm</button>`)
     note.textContent = 'Đang ghi âm… Tự dừng sau 15 giây.'
     timeoutMic = setTimeout(() => endRecording(), 15000)
   } catch {
@@ -1173,7 +1251,7 @@ function start() {
   if (elapsed >= 1800) {
     practice = true
     running = false
-    render()
+    render({ focus: 'main' })
     window.scrollTo(0, 0)
     return
   }
@@ -1182,7 +1260,7 @@ function start() {
   since = Date.now() - elapsed * 1000
   sessionDay = day
   write('ting.session', day)
-  render()
+  render({ focus: 'main' })
   window.scrollTo(0, 0)
 }
 const progressActions = new Set(['start', 'save', 'finish', 'remove', 'confirm', 'nextTurn', 'choose', 'again', 'known'])
@@ -1210,29 +1288,29 @@ document.addEventListener('click', (event) => {
       rows.insertAdjacentHTML('beforeend', lookupRows(next))
       lookupLimit += next.length
       $('#lookupCount').textContent = lookupCount(ids.length)
-      rows.children[start]?.querySelector('.listen')?.focus({ preventScroll: true })
+      if (next.length) moveFocus(rows.children[start].querySelector('.listen'))
       if (lookupLimit >= ids.length) btn.remove()
       break
     }
     case 'prompt':
       showQuestion = true
-      render()
+      render({ focus: '.questionBubble h2' })
       break
     case 'say':
       chosen = i
-      render()
+      render({ focus: '.reply .listen' })
       playSequence([i], document.querySelector('.reply .listen'))
       break
     case 'retrySpeak':
       chosen = null
-      render()
+      render({ focus: '.answerIdea' })
       break
     case 'prevTurn':
       if (walk.length) walk.pop()
       saveConversation()
       showQuestion = false
       chosen = null
-      render()
+      render({ focus: '.questionBubble .listen' })
       break
     case 'nextTurn':
       if (scene < 0 || chosen === null) break
@@ -1242,8 +1320,8 @@ document.addEventListener('click', (event) => {
       saveConversation()
       if (walk.length === situations[scene].turns.length)
         save({ ['c' + scene]: dayNum(), ['h' + dayNum()]: (state['h' + dayNum()] || 0) | (1 << scene) })
-      render()
       window.scrollTo(0, 0)
+      render({ focus: '.questionBubble .listen, .sceneResult h2' })
       if (walk.length < situations[scene].turns.length)
         playSequence([situations[scene].turns[walk.length][0]], $('.questionBubble .listen'))
       break
@@ -1252,8 +1330,8 @@ document.addEventListener('click', (event) => {
       saveConversation()
       chosen = null
       showQuestion = false
-      render()
       window.scrollTo(0, 0)
+      render({ focus: '.questionBubble .listen' })
       break
     case 'sample':
       stop()
@@ -1288,7 +1366,7 @@ document.addEventListener('click', (event) => {
       break
     case 'flip':
       flipped = true
-      render()
+      render({ focus: '.flash h2' })
       break
     case 'again':
       grade(false)
@@ -1324,12 +1402,12 @@ document.addEventListener('click', (event) => {
       const delta = { ['m' + questions[round].id]: correct ? 0 : dayNum() }
       if (round === questions.length - 1) delta['q' + day] = score
       save(delta)
-      render()
+      render({ focus: '[data-btn="advance"]' })
       break
     case 'advance':
       answer = null
       round++
-      render()
+      render({ focus: '.question [data-btn="audio"], .result h2' })
       break
     case 'record':
       stop()
@@ -1352,7 +1430,7 @@ document.addEventListener('click', (event) => {
       break
     case 'show':
       answers.add(i)
-      render()
+      render({ focus: `[data-sound="${i}"] .listen` })
       break
     case 'save':
       toggleBookmark(i, btn.getAttribute('aria-pressed') !== 'true')
@@ -1406,8 +1484,8 @@ document.addEventListener('click', (event) => {
       practice = false
       quiz = core.mode(day) === 5
       hidden = false
-      render()
       window.scrollTo(0, 0)
+      render({ focus: '[data-btn="start"]' })
       progressToast('Đã lưu thời gian học')
       break
     case 'finish':
@@ -1514,7 +1592,7 @@ async function init() {
     (direct && +direct[2] <= (direct[1] === 'day' ? 180 : situations.length))
   if (!fixedRoute) await progress
   loading = false
-  route()
+  route({ initial: true })
   window.addEventListener('hashchange', route)
   document.addEventListener('click', (e) => {
     const link = e.target.closest('a[href="#home"]')

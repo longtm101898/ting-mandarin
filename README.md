@@ -28,9 +28,11 @@ npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node test-browser.cjs
 node test-sync-browser.cjs
+node test-mobile-ui.cjs
+node test-accessibility.cjs
 ```
 
-Có thể dùng `npx playwright install webkit` và đặt `TING_BROWSER=webkit` để chạy hai bộ kiểm thử trên WebKit.
+Có thể dùng `npx playwright install webkit` và đặt `TING_BROWSER=webkit` để chạy các bộ kiểm thử trên WebKit.
 
 Để sửa phần Rust trong `src/lib.rs`, cài Rust qua rustup rồi chạy các lệnh sau để kiểm thử và biên dịch lại `web/course.wasm`.
 

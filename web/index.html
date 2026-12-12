@@ -16,15 +16,16 @@
     <script src="/app.js?v=__TING_RELEASE__" type="module" fetchpriority="high"></script>
   </head>
   <body>
+    <a class="skipLink" href="#main">Đến nội dung chính</a>
     <header>
       <div class="wrap bar">
         <a class="logo" href="#home"><img src="/logo.svg?v=__TING_RELEASE__" alt="" />Tīng</a>
-        <nav></nav>
+        <nav aria-label="Điều hướng chính"></nav>
         <div class="end" id="profile"></div>
       </div>
     </header>
-    <main class="wrap"><p>Đang mở bài học…</p></main>
-    <dialog></dialog>
+    <main id="main" tabindex="-1" class="wrap"><p>Đang mở bài học…</p></main>
+    <dialog aria-labelledby="dialogTitle"></dialog>
     <div id="toast" role="status"></div>
   </body>
 </html>
