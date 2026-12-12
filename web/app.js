@@ -58,6 +58,7 @@ const resumeDay = () => {
 let calendarMonth = 0,
   selectedDate = dayNum(),
   storedElapsed = 0
+const minutes = [5, 10, 10, 5]
 const steps = ['Ôn tập', 'Nghe và nhại', 'Luyện đối đáp', 'Tự kiểm tra']
 const notes = [
   'Nghe lại một câu cũ và nói theo.',
@@ -648,7 +649,7 @@ function historyView() {
 }
 function timeline() {
   const ph = core.phase(elapsed)
-  return `<div class="card timeline"><h2 class="label">${icon('clock')}Buổi học 30 phút</h2>${steps.map((s, i) => `<div class="row"><span class="tick ${ph === i && practice ? 'current' : ph > i ? 'done' : ''}">${ph > i ? icon('check') : ''}</span>${i === 0 && day === 1 ? 'Làm quen thanh điệu' : s}<small>${[5, 10, 10, 5][i]} phút</small></div>`).join('')}</div>`
+  return `<div class="card timeline"><h2 class="label">${icon('clock')}Buổi học 30 phút</h2>${steps.map((s, i) => `<div class="row"><span class="tick ${ph === i && practice ? 'current' : ph > i ? 'done' : ''}">${ph > i ? icon('check') : ''}</span>${i === 0 && day === 1 ? 'Làm quen thanh điệu' : s}<small>${minutes[i]} phút</small></div>`).join('')}</div>`
 }
 const toggleLabel = () => icon(hidden ? 'eye' : 'off') + (hidden ? 'Hiện nghĩa' : 'Ẩn nghĩa')
 const toggle = () => `<button class="small" data-btn="hide">${toggleLabel()}</button>`
@@ -1069,6 +1070,26 @@ $('.skipLink').addEventListener('click', (event) => {
   moveFocus(main)
   main.scrollIntoView({ block: 'start' })
 })
+// Keep the guide off the lesson's loading path and out of active practice.
+function aboutLink() {
+  return practice || market || studying || scene >= 0 || view === 'about' ? ''
+    : '<a class="aboutLink" href="#about">Giới thiệu Tīng</a>'
+}
+let guide, guideImport, aboutLesson
+function aboutView() {
+  if (guide) return guide({ aboutLesson, icon, cue, steps, minutes })
+  guideImport ??= import('./about.js?v=__TING_RELEASE__').then((module) => {
+    guide = module.guide
+    // Navigation, or an earlier import during sync, may have replaced the placeholder.
+    if ($('#aboutLoading')) render()
+  }, () => {
+    guideImport = null
+    const message = $('#aboutLoading')
+    if (message) message.textContent = 'Chưa mở được trang giới thiệu. Hãy thử tải lại trang.'
+  })
+  return `<h1 class="routeTitle">Giới thiệu Tīng</h1><p id="aboutLoading" role="status">Đang mở trang giới thiệu…</p>
+    <a class="primary sub" href="${aboutLesson}">Về bài học</a>`
+}
 function render({ keepMode = false, focus } = {}) {
   const previous = document.activeElement
   const scope = previous.closest('header') || main
@@ -1086,16 +1107,9 @@ function render({ keepMode = false, focus } = {}) {
   shownPhase = phase
   if (market && (practice || day !== market.lesson)) market = null
   header()
-  main.innerHTML =
-    (view === 'talk'
-      ? speakView()
-      : view === 'home'
-        ? home()
-        : view === 'bar'
-          ? historyView()
-          : view === 'book'
-            ? bookView()
-            : mapView()) + `<div class="status"><button data-sync data-btn="sync">${syncText()}</button></div>`
+  const pages = { home, map: mapView, talk: speakView, book: bookView, bar: historyView, about: aboutView }
+  main.innerHTML = pages[view]() +
+    `<div class="status"><button data-sync data-btn="sync">${syncText()}</button>${aboutLink()}</div>`
   if (view === 'talk' && situations[scene]?.art === 'tea' && walk.length === situations[scene].turns.length)
     attachTeaPractice(situations[scene].turns)
   if (market?.answer) {
@@ -1109,7 +1123,7 @@ function render({ keepMode = false, focus } = {}) {
   }
   const title = view === 'home' ? `Ngày ${pad(day)} · ${course[core.topic(day)].title}`
     : location.hash === '#lookup' ? 'Tra câu' : main.querySelector('h1').textContent
-  document.title = title + ' · Tīng'
+  document.title = view === 'about' ? title : title + ' · Tīng'
   main.setAttribute('aria-label', title)
   if (!modal.open) restoreFocus(previous, scope, focus && $(focus))
 }
@@ -1137,7 +1151,7 @@ function pause() {
   }
   running = false
 }
-function route({ initial = false } = {}) {
+function route({ initial = false, oldURL } = {}) {
   market = null
   clearTimeout(toastTimer)
   $('#toast').textContent = ''
@@ -1148,7 +1162,11 @@ function route({ initial = false } = {}) {
   answers.clear()
   hidden = false
   const hash = location.hash.slice(1)
-  view = ['map', 'book', 'bar'].includes(hash) ? hash : 'home'
+  if (hash === 'about') {
+    // A direct lesson can be different from today's saved checkpoint.
+    aboutLesson = view === 'home' && oldURL && new URL(oldURL).hash.startsWith('#day-') ? '#day-' + day : '#home'
+  }
+  view = ['map', 'book', 'bar', 'about'].includes(hash) ? hash : 'home'
   studying = false
   bookFilter = ''
   onlyDue = false
@@ -1324,6 +1342,7 @@ function profile() {
     cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
     `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
+  modal.insertAdjacentHTML('beforeend', aboutLink())
 }
 function start() {
   if (!practice) {
@@ -1735,7 +1754,7 @@ async function init() {
   // Writes wait for the first sync attempt; the progress-led views wait up to 2.6 s.
   const hash = location.hash.slice(1)
   const direct = /^(day|talk)-([1-9]\d{0,2})$/.exec(hash)
-  const fixedRoute = ['map', 'talk', 'lookup'].includes(hash) ||
+  const fixedRoute = ['map', 'talk', 'lookup', 'about'].includes(hash) ||
     (direct && +direct[2] <= (direct[1] === 'day' ? 180 : situations.length))
   if (!fixedRoute) await progress
   loading = false
