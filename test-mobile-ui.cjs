@@ -103,6 +103,7 @@ async function mobile(browser, host, width) {
 
     await by('start').tap()
     await target(by('pause'), 'timer pause')
+    await target(page.locator('.session [data-btn="stop"]'), 'close the study session')
     await target(by('mode'), 'study mode')
     await by('pause').tap()
     await page.locator('.session [data-btn="stop"]').first().tap()
@@ -186,9 +187,46 @@ async function mobile(browser, host, width) {
         await dialog.locator('[data-btn="close"]').tap()
         await dialog.waitFor({ state: 'hidden' })
       }
+      await by('start').tap()
+      await target(page.locator('.session [data-btn="stop"]'), 'close the study session at 200%')
+      await noOverflow(page, 'study session at 200% text')
     }
   } finally {
     await ctx.close()
+  }
+}
+
+async function desktopHeaderAtScale(browser, host) {
+  const page = await browser.newPage()
+  try {
+    await openView(page, host, 'day-5', '.hero')
+    for (const width of [721, 748, 900, 1100, 1366]) {
+      await page.setViewportSize({ width, height: 760 })
+      for (const scale of ['100%', '200%']) {
+        await page.evaluate(async (size) => {
+          document.documentElement.style.fontSize = size
+          await document.fonts.ready
+        }, scale)
+        await noOverflow(page, 'tablet/desktop header at ' + width + ' px / ' + scale)
+        const fit = await page.locator('header .bar').evaluate((bar) => {
+          const frame = bar.getBoundingClientRect()
+          const elements = [...bar.querySelectorAll('.logo, nav a, #profile button')]
+          return elements.every((el) => {
+            const box = el.getBoundingClientRect()
+            const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+            return box.left >= frame.left - 1 && box.right <= frame.right + 1 &&
+              box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1 && el.contains(hit)
+          })
+        })
+        assert.equal(fit, true, 'Header controls must remain visible and hit-testable at ' + width + ' px / ' + scale)
+      }
+    }
+    await page.setViewportSize({ width: 721, height: 760 })
+    await page.getByRole('button', { name: 'Hồ sơ và cài đặt' }).click()
+    await page.getByRole('dialog').waitFor()
+    console.log('OK: header links and profile stay visible from 721 px through desktop at 200% text')
+  } finally {
+    await page.close()
   }
 }
 
@@ -200,6 +238,7 @@ withDevServer(async (host) => {
   })
   try {
     for (const width of [320, 390]) await mobile(browser, host, width)
+    await desktopHeaderAtScale(browser, host)
     console.log('OK: mobile touch targets, 200% text reflow, fixed navigation, representative contrast and reduced motion')
   } finally {
     await browser.close()

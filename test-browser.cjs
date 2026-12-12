@@ -22,6 +22,15 @@ async function testListening(browser, host) {
   try {
     const lesson = await ctx.newPage()
     lesson.setDefaultTimeout(6000)
+    await lesson.addInitScript(() => {
+      window.Audio = new Proxy(window.Audio, {
+        construct(target, args) {
+          const clip = new target(...args)
+          window.studyClip = clip
+          return clip
+        },
+      })
+    })
     for (const day of [1, 5]) {
       await lesson.goto(host + '/#day-' + day)
       await lesson.getByText('Đã đồng bộ với tài khoản').waitFor()
@@ -38,6 +47,14 @@ async function testListening(browser, host) {
     const sequence = lesson.locator('.sheet [data-btn="sequence"]')
     const button = await sequence.elementHandle()
     await sequence.click()
+    await lesson.waitForFunction(() => !window.studyClip.paused && window.studyClip.currentTime > 0.02)
+    const clock = lesson.locator('.session [data-btn="pause"]')
+    for (const label of ['Tiếp tục', 'Tạm dừng']) {
+      await clock.tap()
+      assert.equal(await clock.getAttribute('aria-label'), label)
+      assert.equal(await button.evaluate((el) => el.isConnected && el.getAttribute('aria-pressed') === 'true' &&
+        !window.studyClip.paused), true, 'Toggling the study timer must preserve current playback')
+    }
     const saved = lesson.locator('.sheet .pair [data-btn="save"]').first()
     const id = Number(await saved.getAttribute('data-i'))
     const wrote = lesson.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'POST' && r.ok())
@@ -222,6 +239,62 @@ async function testDialogueFallback(browser, host) {
     assert.ok(!requested.includes('/voice/2.mp3'), 'Do not skip a line or fetch the next when both sources fail')
     assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), saved)
     console.log('OK: dialogue playback alternates MP3 and Mainland speech; cancellation, silent speech and Taiwan-only failure never skip lines')
+  } finally {
+    await page.close()
+  }
+}
+
+async function testConversationStorage(browser, host) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 740 }, isMobile: true, hasTouch: true })
+  try {
+    await page.addInitScript(() => {
+      window.blockSceneWrite = true
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (window.blockSceneWrite && key.startsWith('ting.scenario.')) throw new DOMException('Full', 'QuotaExceededError')
+        return write.call(this, key, value)
+      }
+    })
+    await page.goto(host + '/#talk-6')
+    const turn = (n) => page.getByText('Lượt ' + n + ' / 5', { exact: true })
+    const leave = () => page.locator('.sceneLinks a[href="#talk"]').click()
+    const scene = page.locator('.travelTile[href="#talk-6"]')
+    const next = async () => {
+      await page.locator('.answerIdea').first().click()
+      await page.getByRole('button', { name: 'Lượt tiếp theo', exact: true }).click()
+    }
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('ting.scenario.5')))
+    await turn(1).waitFor()
+    await next()
+    await turn(2).waitFor()
+    await page.getByText(/Chỉ giữ lượt này trong tab hiện tại/).waitFor()
+    assert.equal(await stored(), null)
+    await leave()
+    await scene.getByText('Tiếp tục lượt 2/5').waitFor()
+    await scene.click()
+    await turn(2).waitFor()
+
+    // Recover storage and verify the normal durable path still resumes.
+    await page.evaluate(() => { window.blockSceneWrite = false })
+    await next()
+    await turn(3).waitFor()
+    assert.equal((await stored()).length, 2)
+    await leave()
+    await scene.click()
+    await turn(3).waitFor()
+
+    // Failed attempts to clear should not resurrect previously saved turns in this tab.
+    await page.evaluate(() => { window.blockSceneWrite = true })
+    for (const n of [2, 1]) {
+      await page.getByRole('button', { name: 'Lượt trước', exact: true }).click()
+      await turn(n).waitFor()
+    }
+    assert.equal((await stored()).length, 2)
+    await leave()
+    assert.equal(await scene.getByText(/Tiếp tục lượt/).count(), 0)
+    await scene.click()
+    await turn(1).waitFor()
+    console.log('OK: conversations resume in the same tab despite blocked storage and clear no longer resurrects old turns')
   } finally {
     await page.close()
   }
@@ -1042,6 +1115,7 @@ async function main() {
     await testOptionalSync(browser, host)
     await testListening(browser, host)
     await testDialogueFallback(browser, host)
+    await testConversationStorage(browser, host)
     await testVoiceAndMic(browser, host)
     await testMainlandPractice(browser, host)
     await testResilience(browser, host)

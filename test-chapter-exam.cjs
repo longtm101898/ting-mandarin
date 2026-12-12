@@ -86,7 +86,8 @@ async function testSharedChapterScores(browser, host) {
         await waitOffline(stale)
         assert.deepEqual(await stale.evaluate(([score, book]) => {
           const pending = JSON.parse(localStorage.getItem('ting.pending'))
-          return [pending[score], pending[book]]
+          const operation = Object.keys(localStorage).find((key) => key.startsWith('ting.notebook.' + book + '.'))
+          return [pending[score], JSON.parse(localStorage.getItem(operation))]
         }, [key, bookKey]), [8, 1])
         await winner.close()
         await stale.unroute('**/state', unavailable)
@@ -126,6 +127,33 @@ async function testSharedChapterScores(browser, host) {
     }
   }
   console.log('OK: stale offline tabs, unrelated writes and lower in-flight acknowledgements preserve the best chapter score')
+}
+async function testChapterLoadRetry(browser, host) {
+  const page = await browser.newPage()
+  try {
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    const urls = []
+    await page.route(/\/chapter-exam\.js(?:\?|$)/, (route) => {
+      urls.push(new URL(route.request().url()))
+      return urls.length === 1 ? route.abort('failed') : route.continue()
+    })
+    await page.goto(host + '/#chapter-1')
+    const start = page.getByRole('button', { name: 'Bắt đầu thi', exact: true })
+    await start.click()
+    await page.getByText('Chưa tải được câu hỏi. Thử lại nhé.', { exact: true }).waitFor()
+    assert.equal(await start.isEnabled(), true)
+    await start.click()
+    await page.getByText('Câu 1/8', { exact: true }).waitFor()
+    assert.equal(urls.length, 2)
+    assert.equal(urls[0].pathname, urls[1].pathname)
+    assert.equal(urls[0].searchParams.get('v'), urls[1].searchParams.get('v'))
+    assert.ok(urls[1].searchParams.has('retry'))
+    assert.equal(await page.locator('#toast').textContent(), '')
+    console.log('OK: chapter module retries after a failed request and clears the obsolete notice')
+  } finally {
+    await page.close()
+  }
 }
 async function suite() {
   const port = await freePort(), host = 'http://127.0.0.1:' + port
@@ -216,7 +244,22 @@ async function suite() {
         const other = choices.locator('[data-btn="chapterChoose"]:not([data-i="' + right + '"])').first()
         await (i < rightCount ? correct : other).click()
         assert.equal(await page.locator('#chapterResult').count(), 0)
-        await choices.locator('[data-btn="chapterAdvance"]').click()
+        const advance = choices.locator('[data-btn="chapterAdvance"]')
+        if (i === 0 && rightCount) {
+          await page.emulateMedia({ forcedColors: 'active' })
+          if (await page.evaluate(() => matchMedia('(forced-colors: active)').matches)) {
+            await advance.focus()
+            const marker = (option) => option.evaluate((el) => {
+              const style = getComputedStyle(el, '::after')
+              return [style.visibility, style.borderRightWidth, style.borderBottomWidth]
+            })
+            assert.deepEqual(await marker(correct), ['visible', '2px', '2px'])
+            assert.equal((await marker(other))[0], 'hidden')
+            assert.equal(await advance.evaluate((el) => el === document.activeElement), true)
+          }
+          await page.emulateMedia({ forcedColors: null })
+        }
+        await advance.click()
       }
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
@@ -237,6 +280,27 @@ async function suite() {
     await page.getByText('Điểm tốt nhất: 6/8.', { exact: true }).waitFor()
     await page.goto(host + '/#map')
     await page.getByText('Tốt nhất: 6/8', { exact: true }).waitFor()
+    const month = (n) => page.getByRole('button', { name: 'Tháng ' + n, exact: true })
+    const mapLink = page.locator('.chapterNav').getByRole('link', { name: 'Lộ trình', exact: true })
+    const travelChapter = page.getByRole('link', { name: 'Thi cuối chủ đề Một ngày tự đi du lịch', exact: true })
+    await month(6).click()
+    assert.equal(await page.getByRole('link', { name: /^Thi cuối chủ đề .+/ }).count(), 5)
+    assert.equal(await page.getByRole('link', { name: 'Thi cuối chủ đề', exact: true }).count(), 0)
+    await travelChapter.click()
+    await mapLink.click()
+    await travelChapter.waitFor()
+    assert.equal(await month(6).getAttribute('aria-pressed'), 'true')
+    await travelChapter.click()
+    await page.goBack()
+    await travelChapter.waitFor()
+    assert.equal(await month(6).getAttribute('aria-pressed'), 'true')
+    await page.goto(host + '/?map-return#chapter-30')
+    await mapLink.click()
+    await travelChapter.waitFor()
+    assert.equal(await month(6).getAttribute('aria-pressed'), 'true')
+    await page.goto(host + '/?map-fresh#map')
+    await month(1).waitFor()
+    assert.equal(await month(1).getAttribute('aria-pressed'), 'true')
     for (let n = 1; n <= 30; n++) {
       await page.goto(host + '/#chapter-' + n)
       await page.getByRole('button', { name: /Bắt đầu thi|Thi lại/ }).click()
@@ -247,6 +311,7 @@ async function suite() {
     console.log('OK: chapter entry points, all 30 topics, timed audio gate, no transcript before submit, result/replay, retake best and independent progress')
     await page.close()
     await testSharedChapterScores(browser, host)
+    await testChapterLoadRetry(browser, host)
   } finally {
     await browser?.close()
     child.kill()
