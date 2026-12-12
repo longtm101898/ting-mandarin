@@ -127,6 +127,77 @@ async function testListening(browser, host) {
   }
 }
 
+async function testDialogueFallback(browser, host) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  page.setDefaultTimeout(6500)
+  try {
+    // Two consecutive missing lines exercise both play() rejection and a failed prefetch.
+    await page.route(/\/voice\/[01]\.mp3(\?|$)/, (route) => route.fulfill({ status: 503 }))
+    await page.addInitScript(() => {
+      window.spoken = []
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => [{ lang: 'zh-CN' }],
+        speak: (u) => { window.spoken.push(u) },
+        cancel() {},
+      } })
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        window.clip = this
+        return play.call(this)
+      }
+    })
+    await page.goto(host + '/#day-5')
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const play = page.locator('.sequence')
+    const saved = await page.evaluate(() => JSON.stringify(localStorage))
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 1)
+    assert.equal(await play.getAttribute('aria-pressed'), 'true')
+    assert.equal(await play.textContent(), 'Dừng phát')
+    assert.equal(await page.locator('[data-sound].playing').getAttribute('data-sound'), '0')
+    await page.evaluate(() => {
+      const first = window.spoken[0]
+      first.onstart()
+      first.onend()
+      first.onend() // A late event must not skip the next line.
+    })
+    await page.waitForFunction(() => window.spoken.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.spoken.map((u) => u.text)), ['你好，欢迎光临', '你好，谢谢'])
+    assert.equal(await page.locator('[data-sound].playing').getAttribute('data-sound'), '1')
+    await page.evaluate(() => {
+      window.spoken[0].onerror({ error: 'synthesis-failed' })
+      window.spoken[1].onstart()
+      window.spoken[1].onend()
+    })
+    await page.waitForFunction(() => window.clip.currentSrc.endsWith('/voice/2.mp3') && window.clip.currentTime > 0.05)
+    assert.equal(await play.getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('dialog[open]').count(), 0)
+    await play.tap()
+
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 3)
+    await play.tap()
+    await page.evaluate(() => {
+      window.spoken[2].onstart()
+      window.spoken[2].onend()
+    })
+    await page.waitForTimeout(1200)
+    assert.equal(await page.evaluate(() => window.spoken.length), 3)
+    assert.equal(await page.locator('.playing').count(), 0)
+
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 4)
+    await page.evaluate(() => window.spoken[3].onend()) // No start: don't count this line as heard.
+    await page.getByRole('dialog', { name: 'Nghe phát âm' }).waitFor()
+    assert.equal(await play.getAttribute('aria-pressed'), null)
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), saved)
+    console.log('OK: missing dialogue clips use device speech, return to MP3 and never advance after cancellation or silent speech')
+  } finally {
+    await page.close()
+  }
+}
+
 async function testMarketTurn(browser, host) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
@@ -685,6 +756,7 @@ async function main() {
     await ctx.close()
     await testOptionalSync(browser, host)
     await testListening(browser, host)
+    await testDialogueFallback(browser, host)
     await testVoiceAndMic(browser, host)
     await testResilience(browser, host)
     await testMarketTurn(browser, host)

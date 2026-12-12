@@ -518,16 +518,14 @@ function mistakeBanner() {
 function playSequence(ids, button) {
   if (recorder?.state === 'recording') return
   mine?.pause()
-  const single = ids.length === 1
-  if (
-    useDevice &&
-    single &&
-    window.speechSynthesis?.getVoices().some((v) => /^(zh[-_](TW|CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
-  ) {
-    speaker(ids[0], button, true)
+  const preferred = useDevice && ids.length === 1 && deviceSpeech(ids[0])
+  if (preferred?.voice) {
+    speak(preferred.text, button, preferred.voice, () => {
+      play(ids, button, { fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
+    })
     return
   }
-  play(ids, button, { fail: (id) => speaker(id, button) })
+  play(ids, button, { speech: deviceSpeech, fail: unavailableAudio })
 }
 main.addEventListener('input', (e) => {
   if (e.target.matches('.lookupText')) term = e.target.value
@@ -544,32 +542,24 @@ function sentence(i) {
   return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
  <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}" ${masked ? '' : `aria-describedby="pinyin-${i}"`}>${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
-function speaker(id, button, preferClip = false) {
-  const text = cue(id)[0]
-  if (recorder?.state === 'recording') return
-  mine?.pause()
-  function fallback() {
-    if (!button.isConnected) return
-    if (preferClip) {
-      play([id], button, { fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
-      return
-    }
-    if (modal.open && $('#recordArea')) {
-      $('#external').hidden = false
-      return
-    }
-    openDialog(
-      'Nghe phát âm',
-      `<p>Thiết bị chưa phát được giọng tiếng Trung. Bạn có thể mở Google Dịch và nhấn biểu tượng loa.</p><a class="primary full" target="_blank" rel="noopener" href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(text)}&op=translate">Nghe trên Google Dịch</a>`,
-    )
-  }
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return fallback()
-  const voices = speechSynthesis.getVoices()
+function deviceSpeech(id) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return
+  const voices = speechSynthesis.getVoices?.() || []
   const voice =
     voices.find((v) => /^zh[-_]TW/i.test(v.lang)) ||
     voices.find((v) => /^(zh[-_](CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
-  if (voices.length && !voice) return fallback()
-  speak(text, button, voice, fallback)
+  if (voices.length && !voice) return
+  return { text: cue(id)[0], voice }
+}
+function unavailableAudio(id) {
+  if (modal.open && $('#recordArea')) {
+    $('#external').hidden = false
+    return
+  }
+  openDialog(
+    'Nghe phát âm',
+    `<p>Thiết bị chưa phát được giọng tiếng Trung. Bạn có thể mở Google Dịch và nhấn biểu tượng loa.</p><a class="primary full" target="_blank" rel="noopener" href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(cue(id)[0])}&op=translate">Nghe trên Google Dịch</a>`,
+  )
 }
 function stats() {
   const today = dayNum(),
@@ -1769,7 +1759,7 @@ async function init() {
   addEventListener('pagehide', () => {
     if (running) pause()
   })
-  window.speechSynthesis?.getVoices()
+  window.speechSynthesis?.getVoices?.()
   setInterval(tick, 300)
 }
 init().catch((e) => {
