@@ -26,6 +26,12 @@ async function withDevServer(test) {
   }
 }
 
+// Use elapsed time and ordinary timer callbacks, even when the page's wall clock is simulated.
+async function pauseTestClock(page) {
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now) })
+  await page.clock.pauseAt(new Date(now + 1000))
+}
 async function testProgress(browser, host) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   ctx.setDefaultTimeout(6000)
@@ -33,11 +39,9 @@ async function testProgress(browser, host) {
     const page = await ctx.newPage()
     const today = Math.floor((Date.now() + 25200000) / 86400000)
     const timeKey = 't' + today
+    await pauseTestClock(page)
     await page.addInitScript(() => {
       localStorage.clear()
-      const start = Date.now()
-      window.clockOffset = 0
-      Date.now = () => start + window.clockOffset
       window.markCalls = 0
       const instantiate = WebAssembly.instantiate.bind(WebAssembly)
       WebAssembly.instantiate = async (...args) => {
@@ -59,7 +63,7 @@ async function testProgress(browser, host) {
     await page.getByText('Đã đồng bộ với tài khoản').waitFor()
     assert.equal(await page.evaluate(() => window.markCalls), 180)
     await page.locator('[data-btn="start"]').click()
-    await page.evaluate(() => { window.clockOffset = 8000 })
+    await page.clock.runFor(8100)
     await page.waitForFunction(() => document.querySelector('#time')?.textContent === '28:12')
     const refreshed = page.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'GET')
     await page.locator('[data-btn="sync"]').click()
@@ -70,6 +74,7 @@ async function testProgress(browser, host) {
     assert.deepEqual((await saved).postDataJSON(), { resume: 1, e1: 850, [timeKey]: 408 })
     assert.equal(await page.locator('#time').textContent(), '15:50')
     assert.equal(await page.evaluate(() => window.markCalls), 180, 'A clock-only change must not rewrite the Wasm completion calendar')
+    await ctx.clock.resume()
     await page.close()
 
     for (const mode of ['stale-timer', 'local-completion', 'remote-completion']) {
@@ -223,12 +228,8 @@ async function testOlderSafariStorageSync(browser, host) {
   ctx.setDefaultTimeout(6000)
   try {
     const page = await ctx.newPage()
-    await page.addInitScript(() => {
-      delete Object.hasOwn
-      const start = Date.now()
-      window.clockOffset = 0
-      Date.now = () => start + window.clockOffset
-    })
+    await pauseTestClock(page)
+    await page.addInitScript(() => { delete Object.hasOwn })
     await page.route('**/state', (route) => route.fulfill({
       json: route.request().method() === 'POST' ? { ok: true } : {},
     }))
@@ -241,7 +242,7 @@ async function testOlderSafariStorageSync(browser, host) {
     await synced.waitFor()
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ting.pending'))), {})
     await page.locator('[data-btn="start"]').click()
-    await page.evaluate(() => { window.clockOffset = 8000 })
+    await page.clock.runFor(8100)
     await page.waitForFunction(() => document.querySelector('#time')?.textContent === '29:52')
     const checkpoint = page.waitForRequest((r) => r.url() === host + '/state' && r.method() === 'POST')
     await page.locator('[data-btn="pause"]').click()
@@ -263,11 +264,7 @@ async function testCompletionRace(browser, host) {
   try {
     const page = await ctx.newPage()
     const today = Math.floor((Date.now() + 25200000) / 86400000)
-    await page.addInitScript(() => {
-      const start = Date.now()
-      window.clockOffset = 0
-      Date.now = () => start + window.clockOffset
-    })
+    await pauseTestClock(page)
     await page.goto(host + '/#day-1')
     await page.getByText('Đã đồng bộ với tài khoản').waitFor()
     await page.locator('[data-btn="start"]').click()
@@ -277,7 +274,7 @@ async function testCompletionRace(browser, host) {
       body: JSON.stringify({ d1: today, e1: 0, resume: 0 }),
     })
     assert.ok(otherDevice.ok)
-    await page.evaluate(() => { window.clockOffset = 8000 })
+    await page.clock.runFor(8100)
     await page.waitForFunction(() => document.querySelector('#time')?.textContent === '29:52')
     const saved = page.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'POST')
     const refresh = page.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'GET')
@@ -445,13 +442,11 @@ async function testGuestStorage(browser, host) {
         return route.fulfill({ response, body: (await response.text()).replace('<html lang="vi">', `<html lang="vi" data-cloudflare="${mode}">`) })
       })
       const page = await ctx.newPage()
+      await pauseTestClock(page)
       await page.addInitScript(() => {
         localStorage.setItem('ting.state', '{"s10":1}')
         localStorage.setItem('ting.pending', '{"s10":1}')
         window.diskWritable = false
-        window.clockOffset = 0
-        const start = Date.now()
-        Date.now = () => start + window.clockOffset
         const save = Storage.prototype.setItem
         Storage.prototype.setItem = function (key, value) {
           if (!window.diskWritable && key.startsWith('ting.')) throw new DOMException('Storage not writable', 'QuotaExceededError')
@@ -470,10 +465,10 @@ async function testGuestStorage(browser, host) {
       assert.deepEqual(pending, { s10: 1, s0: 1, r0: 0, s1: 1, r1: 0 })
       if (mode === 'local') {
         await page.locator('[data-btn="start"]').click()
-        await page.evaluate(() => { window.clockOffset = 3000 })
+        await page.clock.runFor(3000)
         await page.waitForFunction(() => document.querySelector('#time')?.textContent === '29:57')
         await page.getByRole('button', { name: 'Đang lưu trên thiết bị' }).click()
-        await page.evaluate(() => { window.clockOffset = 8000 })
+        await page.clock.runFor(5100)
         await page.waitForFunction(() => document.querySelector('#time')?.textContent === '29:52')
       }
       assert.equal(stateRequests, 0)

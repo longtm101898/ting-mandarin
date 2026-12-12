@@ -34,6 +34,7 @@ npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node test-browser.cjs
 node test-chapter-exam.cjs
+node test-timer-browser.cjs
 node test-sync-browser.cjs
 node test-mobile-ui.cjs
 node test-accessibility.cjs
