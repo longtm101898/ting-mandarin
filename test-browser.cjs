@@ -127,6 +127,91 @@ async function testListening(browser, host) {
   }
 }
 
+async function testTeaPractice(browser, host) {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  })
+  ctx.setDefaultTimeout(6000)
+  try {
+    const page = await ctx.newPage()
+    const errors = [], assets = [], progress = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.endsWith('/tea-practice.js')) assets.push(url)
+      if (url.pathname === '/state') progress.push(request.method())
+    })
+    await page.goto(host)
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const panel = page.locator('#teaPractice')
+    const toggle = panel.locator('summary')
+    assert.equal(await panel.count(), 0)
+    await page.locator('nav [href="#talk"]').tap()
+    await page.locator('.travelTile[href="#talk-1"]').tap()
+    for (let turn = 0; turn < 4; turn++) {
+      await page.locator('.answerIdea').nth(1).tap()
+      assert.equal(await panel.count(), 0, 'No answer hints during the dialogue')
+      await page.locator('[data-btn="nextTurn"]').tap()
+    }
+    await toggle.waitFor()
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    assert.equal(assets.length, 0)
+    assert.deepEqual(progress, ['GET', 'POST'])
+    const saved = await page.evaluate(() => JSON.stringify(localStorage))
+    const sequence = page.locator('.sceneResult .sequence')
+    // Exercise first-open layout with large text, not just resizing an already mounted form.
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    await sequence.tap()
+    await toggle.press('Enter')
+    const model = panel.locator('[lang="zh-Latn"]')
+    const original = 'Wǒ yào yì bēi hóngchá, dà bēi, wú táng, qù bīng, xièxie.'
+    assert.equal(await model.textContent(), original)
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Large text must fit on first open')
+    await page.evaluate(() => { document.documentElement.style.fontSize = '' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(assets.length, 1)
+    assert.match(assets[0].search, /^\?v=[\w-]{43}$/)
+    assert.equal(await panel.locator('#teaCup').evaluate((el) => getComputedStyle(el).transitionDuration), '0s')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await model.locator('em').textContent(), 'nǎichá')
+    await panel.getByRole('button', { name: 'Ẩn câu mẫu' }).tap()
+    await panel.getByRole('radio', { name: 'Ít đá' }).tap()
+    assert.equal(await model.count(), 0)
+    assert.match(await panel.getByRole('status').innerText(), /trà sữa cỡ lớn, không đường, ít đá/)
+    await panel.getByRole('button', { name: 'Xem lại câu mẫu' }).tap()
+    assert.match(await model.textContent(), /nǎichá, dà bēi, wú táng, shǎo bīng/)
+    await toggle.tap()
+    assert.equal(await sequence.getAttribute('aria-pressed'), 'true', 'Practice must not interrupt playback')
+    await sequence.tap()
+    await toggle.tap()
+    assert.match(await model.textContent(), /nǎichá/)
+    await panel.getByRole('button', { name: 'Về món vừa gọi' }).tap()
+    assert.equal(await model.textContent(), original)
+    for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+      await page.setViewportSize({ width, height })
+      for (const size of ['100%', '200%']) {
+        await page.evaluate((size) => { document.documentElement.style.fontSize = size }, size)
+        assert.ok(await panel.evaluate((el) =>
+          ![el, ...el.querySelectorAll('summary, div, label, button, form')].some((node) => node.scrollWidth > node.clientWidth + 1) &&
+          [...el.querySelectorAll('summary, input, button')].every((node) => node.getBoundingClientRect().height >= 44)
+        ), 'Tea controls should fit at ' + width + 'px with ' + size + ' text')
+      }
+    }
+    assert.equal(assets.length, 1)
+    assert.deepEqual(progress, ['GET', 'POST'])
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), saved)
+    await page.locator('[data-btn="repeatScene"]').tap()
+    await page.locator('.questionBubble').waitFor()
+    assert.equal(await panel.count(), 0)
+    assert.deepEqual(errors, [])
+    console.log('OK: optional tea counter follows the four answers without spoiling questions or changing playback or progress')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function testVoiceAndMic(browser, host) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   ctx.setDefaultTimeout(6000)
@@ -486,6 +571,7 @@ async function main() {
     await testListening(browser, host)
     await testVoiceAndMic(browser, host)
     await testResilience(browser, host)
+    await testTeaPractice(browser, host)
   } finally {
     await browser?.close()
     server.kill()
