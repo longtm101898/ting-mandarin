@@ -1,0 +1,502 @@
+{
+  "extra": [
+    [
+      "一杯红茶",
+      "Yì bēi hóngchá.",
+      "Một ly trà đen."
+    ],
+    [
+      "我要大杯",
+      "Wǒ yào dà bēi.",
+      "Tôi muốn ly lớn."
+    ],
+    [
+      "无糖，谢谢",
+      "Wú táng, xièxie.",
+      "Không đường, cảm ơn."
+    ],
+    [
+      "去冰，谢谢",
+      "Qù bīng, xièxie.",
+      "Không đá, cảm ơn."
+    ],
+    [
+      "我要一份炒饭",
+      "Wǒ yào yí fèn chǎofàn.",
+      "Tôi muốn một phần cơm chiên."
+    ],
+    [
+      "外带，谢谢",
+      "Wàidài, xièxie.",
+      "Mang đi, cảm ơn."
+    ],
+    [
+      "不用加蛋",
+      "Bú yòng jiā dàn.",
+      "Không cần thêm trứng."
+    ],
+    [
+      "再来一杯茶",
+      "Zài lái yì bēi chá.",
+      "Cho thêm một ly trà."
+    ],
+    [
+      "要一个袋子",
+      "Yào yí ge dàizi.",
+      "Cho tôi một túi."
+    ],
+    [
+      "给您三百块",
+      "Gěi nín sānbǎi kuài.",
+      "Gửi anh 300 đồng."
+    ],
+    [
+      "你要去哪里",
+      "Nǐ yào qù nǎlǐ?",
+      "Bạn muốn đi đâu?"
+    ],
+    [
+      "一张去台中的票",
+      "Yì zhāng qù Táizhōng de piào.",
+      "Một vé đi Đài Trung."
+    ],
+    [
+      "来回票，谢谢",
+      "Láihuípiào, xièxie.",
+      "Vé khứ hồi, cảm ơn."
+    ],
+    [
+      "您想几点出发",
+      "Nín xiǎng jǐ diǎn chūfā?",
+      "Anh muốn khởi hành lúc mấy giờ?"
+    ],
+    [
+      "我住两晚",
+      "Wǒ zhù liǎng wǎn.",
+      "Tôi ở hai đêm."
+    ],
+    [
+      "这是您的房卡",
+      "Zhè shì nín de fángkǎ.",
+      "Đây là thẻ phòng của anh."
+    ],
+    [
+      "是黑色的",
+      "Shì hēisè de.",
+      "Màu đen."
+    ],
+    [
+      "在餐厅里",
+      "Zài cāntīng lǐ.",
+      "Trong nhà hàng."
+    ],
+    [
+      "请留下您的电话号码",
+      "Qǐng liúxià nín de diànhuà hàomǎ.",
+      "Xin để lại số điện thoại của anh."
+    ],
+    [
+      "我喜欢拍风景",
+      "Wǒ xǐhuan pāi fēngjǐng.",
+      "Tôi thích chụp phong cảnh."
+    ],
+    [
+      "那我们去老街吧",
+      "Nà wǒmen qù lǎojiē ba.",
+      "Vậy mình đến phố cổ nhé."
+    ],
+    [
+      "可以，三点见",
+      "Kěyǐ, sān diǎn jiàn.",
+      "Được, ba giờ gặp nhé."
+    ],
+    [
+      "在咖啡店见吧",
+      "Zài kāfēidiàn jiàn ba.",
+      "Gặp tại quán cà phê nhé."
+    ],
+    [
+      "去逛商场吧",
+      "Qù guàng shāngchǎng ba.",
+      "Đi dạo trung tâm thương mại nhé."
+    ],
+    [
+      "好啊，怎么去",
+      "Hǎo a, zěnme qù?",
+      "Hay đấy, đi bằng gì?"
+    ],
+    [
+      "坐捷运吧",
+      "Zuò jiéyùn ba.",
+      "Đi tàu điện nhé."
+    ]
+  ],
+  "scenes": [
+    {
+      "title": "Gọi trà sữa",
+      "where": "Quầy đồ uống",
+      "role": "Nhân viên",
+      "art": "tea",
+      "topics": [
+        1,
+        5,
+        6
+      ],
+      "turns": [
+        [
+          40,
+          41,
+          244
+        ],
+        [
+          42,
+          43,
+          245
+        ],
+        [
+          44,
+          45,
+          246
+        ],
+        [
+          46,
+          47,
+          247
+        ]
+      ]
+    },
+    {
+      "title": "Ăn ở chợ đêm",
+      "where": "Chợ đêm Nhiêu Hà",
+      "role": "Chủ quán",
+      "art": "food",
+      "topics": [
+        2,
+        7,
+        8
+      ],
+      "turns": [
+        [
+          8,
+          9,
+          248
+        ],
+        [
+          12,
+          13,
+          249
+        ],
+        [
+          60,
+          61,
+          250
+        ],
+        [
+          14,
+          15,
+          251
+        ]
+      ]
+    },
+    {
+      "title": "Thanh toán ở cửa hàng",
+      "where": "Cửa hàng tiện lợi",
+      "role": "Thu ngân",
+      "art": "bag",
+      "topics": [
+        3,
+        9,
+        10
+      ],
+      "turns": [
+        [
+          68,
+          69,
+          252
+        ],
+        [
+          65,
+          66
+        ],
+        [
+          67,
+          253
+        ],
+        [
+          70,
+          71
+        ]
+      ]
+    },
+    {
+      "title": "Hỏi đường đi tàu",
+      "where": "Ga tàu điện",
+      "role": "Nhân viên nhà ga",
+      "art": "train",
+      "topics": [
+        4,
+        11,
+        18
+      ],
+      "turns": [
+        [
+          128,
+          82
+        ],
+        [
+          83,
+          84
+        ],
+        [
+          85,
+          86
+        ],
+        [
+          87,
+          71
+        ]
+      ]
+    },
+    {
+      "title": "Bắt xe buýt ra biển",
+      "where": "Trạm xe buýt",
+      "role": "Tài xế",
+      "art": "bus",
+      "topics": [
+        12,
+        13
+      ],
+      "turns": [
+        [
+          254,
+          88
+        ],
+        [
+          89,
+          90
+        ],
+        [
+          91,
+          92
+        ],
+        [
+          93,
+          71
+        ]
+      ]
+    },
+    {
+      "title": "Mua vé đi Đài Trung",
+      "where": "Ga chính Đài Bắc",
+      "role": "Nhân viên bán vé",
+      "art": "ticket",
+      "topics": [
+        14,
+        15,
+        30
+      ],
+      "turns": [
+        [
+          104,
+          105,
+          255
+        ],
+        [
+          106,
+          107,
+          256
+        ],
+        [
+          257,
+          108
+        ],
+        [
+          109,
+          110
+        ]
+      ]
+    },
+    {
+      "title": "Nhận phòng",
+      "where": "Khách sạn",
+      "role": "Lễ tân",
+      "art": "hotel",
+      "topics": [
+        16,
+        17
+      ],
+      "turns": [
+        [
+          120,
+          121
+        ],
+        [
+          122,
+          123
+        ],
+        [
+          124,
+          125,
+          258
+        ],
+        [
+          259,
+          126,
+          132
+        ]
+      ]
+    },
+    {
+      "title": "Tìm ví để quên",
+      "where": "Quầy đồ thất lạc",
+      "role": "Nhân viên",
+      "art": "wallet",
+      "topics": [
+        19,
+        20
+      ],
+      "turns": [
+        [
+          144,
+          145
+        ],
+        [
+          146,
+          147,
+          260
+        ],
+        [
+          148,
+          149,
+          261
+        ],
+        [
+          262,
+          71
+        ]
+      ]
+    },
+    {
+      "title": "Làm quen ở quán cà phê",
+      "where": "Quán cà phê",
+      "role": "Người mới gặp",
+      "art": "cup",
+      "topics": [
+        21,
+        22
+      ],
+      "turns": [
+        [
+          2,
+          3
+        ],
+        [
+          34,
+          35
+        ],
+        [
+          36,
+          37
+        ],
+        [
+          38,
+          39
+        ]
+      ]
+    },
+    {
+      "title": "Chụp ảnh phố cổ",
+      "where": "Phố cổ Đạm Thủy",
+      "role": "Người bạn mới",
+      "art": "camera",
+      "topics": [
+        23,
+        26,
+        27
+      ],
+      "turns": [
+        [
+          176,
+          177
+        ],
+        [
+          178,
+          179,
+          263
+        ],
+        [
+          264,
+          204
+        ],
+        [
+          205,
+          206
+        ],
+        [
+          207,
+          223
+        ]
+      ]
+    },
+    {
+      "title": "Hẹn bạn cuối tuần",
+      "where": "Hẹn gặp ở ga",
+      "role": "Bạn bè",
+      "art": "clock",
+      "topics": [
+        24,
+        29
+      ],
+      "turns": [
+        [
+          184,
+          185
+        ],
+        [
+          186,
+          187
+        ],
+        [
+          188,
+          189,
+          265
+        ],
+        [
+          190,
+          191,
+          266
+        ]
+      ]
+    },
+    {
+      "title": "Đổi kế hoạch khi mưa",
+      "where": "Một ngày ở Đài Bắc",
+      "role": "Bạn đồng hành",
+      "art": "rain",
+      "topics": [
+        25,
+        28
+      ],
+      "turns": [
+        [
+          194,
+          195
+        ],
+        [
+          196,
+          197
+        ],
+        [
+          198,
+          199,
+          267
+        ],
+        [
+          268,
+          231,
+          269
+        ]
+      ]
+    }
+  ]
+}

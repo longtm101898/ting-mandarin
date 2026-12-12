@@ -1,0 +1,1 @@
+CREATE TABLE learning (owner TEXT NOT NULL, item TEXT NOT NULL, val INTEGER NOT NULL, PRIMARY KEY(owner,item));

@@ -1,0 +1,150 @@
+#Lời chào đầu tiên|Chào một người lạ, hỏi đường rồi cảm ơn. Thử lại với người nói nhanh quá.|Khi nói “nǐ hǎo”, âm đầu thường nghe như “ní”. Hãy nhại cả cụm.
+你好，欢迎光临|Nǐ hǎo, huānyíng guānglín!|Xin chào, mời quý khách vào!|你好，谢谢|Nǐ hǎo, xièxie!|Xin chào, cảm ơn!
+你是哪国人|Nǐ shì nǎ guó rén?|Bạn là người nước nào?|我是越南人|Wǒ shì Yuènán rén.|Tôi là người Việt Nam.
+请问，车站在哪里|Qǐngwèn, chēzhàn zài nǎlǐ?|Cho hỏi nhà ga ở đâu?|在前面|Zài qiánmiàn.|Ở phía trước.
+你听懂了吗|Nǐ tīngdǒng le ma?|Bạn hiểu chưa?|请再说一遍，谢谢|Qǐng zài shuō yí biàn, xièxie.|Làm ơn nói lại một lần. Cảm ơn.
+#Chỉ món trên thực đơn|Gọi hai phần, chọn ăn tại chỗ rồi đổi sang mang đi.|Nghe “zhège” (cái này) và “nàge” (cái kia). Vừa chỉ vừa nói.
+你要什么|Nǐ yào shénme?|Bạn muốn gì?|我要这个|Wǒ yào zhège.|Tôi lấy cái này.
+要几份|Yào jǐ fèn?|Lấy mấy phần?|两份，谢谢|Liǎng fèn, xièxie.|Hai phần, cảm ơn.
+内用还是外带|Nèiyòng háishi wàidài?|Ăn tại chỗ hay mang đi?|内用|Nèiyòng.|Ăn tại chỗ.
+还要别的吗|Hái yào bié de ma?|Còn muốn gì nữa không?|不用了，谢谢|Bú yòng le, xièxie.|Thôi, cảm ơn.
+#Nghe số và giá tiền|Đóng vai người mua. Nghe ba giá khác nhau rồi xác nhận lại giá cuối.|Đếm từ 1 đến 10. Chú ý sì (4) và shí (10). “Kuài” là cách nói thông dụng khi báo giá.
+一二三四五|Yī, èr, sān, sì, wǔ.|Một, hai, ba, bốn, năm.|六七八九十|Liù, qī, bā, jiǔ, shí.|Sáu, bảy, tám, chín, mười.
+这个多少钱|Zhège duōshao qián?|Cái này bao nhiêu tiền?|十五块|Shíwǔ kuài.|Mười lăm đồng.
+是五十吗|Shì wǔshí ma?|Có phải năm mươi không?|不是，是十五|Bú shì, shì shíwǔ.|Không, là mười lăm.
+一共多少|Yígòng duōshao?|Tổng cộng bao nhiêu?|一百二十块|Yìbǎi èrshí kuài.|Một trăm hai mươi đồng.
+#Hỏi đường khi đi bộ|Hỏi đường đến ga rồi đến nhà vệ sinh. Dùng tay chỉ hướng vừa nghe.|Đưa tay trái khi nghe zuǒ, tay phải khi nghe yòu.
+请问，厕所在哪里|Qǐngwèn, cèsuǒ zài nǎlǐ?|Cho hỏi nhà vệ sinh ở đâu?|一直走|Yìzhí zǒu.|Cứ đi thẳng.
+在左边吗|Zài zuǒbian ma?|Ở bên trái à?|在右边|Zài yòubian.|Ở bên phải.
+这里左转吗|Zhèlǐ zuǒzhuǎn ma?|Rẽ trái ở đây à?|下个路口左转|Xià ge lùkǒu zuǒzhuǎn.|Rẽ trái ở giao lộ tiếp theo.
+远吗|Yuǎn ma?|Xa không?|不远，走五分钟|Bù yuǎn, zǒu wǔ fēnzhōng.|Không xa, đi bộ năm phút.
+#Làm quen khi đi chơi|Gặp một người ở quán cà phê. Giới thiệu mình, hỏi lại và chào tạm biệt.|Lóng là cách đọc tên Long trong ví dụ. Dùng “nǐ ne?” để hỏi lại người đối diện.
+你叫什么名字|Nǐ jiào shénme míngzi?|Bạn tên gì?|我叫龙，你呢|Wǒ jiào Lóng, nǐ ne?|Tôi tên Long, còn bạn?
+你来旅游吗|Nǐ lái lǚyóu ma?|Bạn đến du lịch à?|对，我来玩|Duì, wǒ lái wán.|Đúng, tôi đến chơi.
+你会说中文吗|Nǐ huì shuō Zhōngwén ma?|Bạn nói được tiếng Trung không?|会一点，请说慢一点|Huì yìdiǎn, qǐng shuō màn yìdiǎn.|Một chút, xin nói chậm một chút.
+很高兴认识你|Hěn gāoxìng rènshi nǐ.|Rất vui được biết bạn.|我也是，再见|Wǒ yě shì, zàijiàn!|Tôi cũng vậy, tạm biệt!
+#Gọi đồ uống|Gọi một ly trà sữa ít đá, sau đó đổi loại trà, lượng đường hoặc cỡ ly.|Luyện nghe lựa chọn sau “háishi” (hay). Trả lời bằng đúng một lựa chọn.
+想喝什么|Xiǎng hē shénme?|Bạn muốn uống gì?|一杯奶茶|Yì bēi nǎichá.|Một ly trà sữa.
+大杯还是中杯|Dà bēi háishi zhōng bēi?|Ly lớn hay vừa?|中杯就好|Zhōng bēi jiù hǎo.|Ly vừa là được.
+甜度呢|Tiándù ne?|Độ ngọt thì sao?|半糖|Bàn táng.|50% đường.
+冰块呢|Bīngkuài ne?|Còn đá thì sao?|少冰，谢谢|Shǎo bīng, xièxie.|Ít đá, cảm ơn.
+#Tại nhà hàng|Xin bàn cho hai người, gọi món được gợi ý và hỏi xem có cay không.|Nghe kỹ bú và bù trong “bú là” và “bù chī”. Bù đổi giọng trước thanh 4.
+几位|Jǐ wèi?|Mấy người ạ?|两位|Liǎng wèi.|Hai người.
+可以看一下菜单吗|Kěyǐ kàn yíxià càidān ma?|Cho tôi xem thực đơn được không?|当然可以|Dāngrán kěyǐ.|Tất nhiên rồi.
+有什么推荐的|Yǒu shénme tuījiàn de?|Bạn gợi ý món nào?|牛肉面很受欢迎|Niúròumiàn hěn shòu huānyíng.|Mì bò rất được ưa chuộng.
+这个辣吗|Zhège là ma?|Món này cay không?|不辣|Bú là.|Không cay.
+#Khẩu vị và gọi thêm món|Gọi món không hành, hỏi về thịt và xin thêm một chén cơm.|Đổi giữa “yào” (muốn) và “bú yào” (không muốn). Nghe xem món thay đổi thế nào.
+你吃肉吗|Nǐ chī ròu ma?|Bạn ăn thịt không?|我不吃肉|Wǒ bù chī ròu.|Tôi không ăn thịt.
+可以不加葱吗|Kěyǐ bù jiā cōng ma?|Có thể bỏ hành ra không?|可以|Kěyǐ.|Được.
+要不要加蛋|Yào bu yào jiā dàn?|Thêm trứng không?|要，谢谢|Yào, xièxie.|Có, cảm ơn.
+还需要什么|Hái xūyào shénme?|Bạn cần gì nữa?|再来一碗饭|Zài lái yì wǎn fàn.|Cho thêm một chén cơm.
+#Thanh toán|Gọi tính tiền và thử hai cách thanh toán. Hỏi lại nếu nghe nhầm giá.|Tập nói giá 80, 180 và 280. Nghe phần đầu trước khi đoán tổng tiền.
+可以结账吗|Kěyǐ jiézhàng ma?|Tính tiền được chưa ạ?|一共两百八十块|Yígòng liǎngbǎi bāshí kuài.|Tổng cộng 280 đồng.
+可以刷卡吗|Kěyǐ shuākǎ ma?|Thanh toán thẻ được không?|只收现金|Zhǐ shōu xiànjīn.|Chỉ nhận tiền mặt.
+需要袋子吗|Xūyào dàizi ma?|Bạn cần túi không?|不用，我有袋子|Bú yòng, wǒ yǒu dàizi.|Không cần, tôi có túi rồi.
+这是找您的钱|Zhè shì zhǎo nín de qián.|Tiền thừa của anh đây.|好的，谢谢您|Hǎo de, xièxie nín.|Vâng, cảm ơn ạ.
+#Mua sắm ở chợ|Thử một chiếc áo, đổi màu hoặc cỡ rồi quyết định có mua hay không.|Tập nói cặp “dà” (lớn) và “xiǎo” (nhỏ) khi đổi cỡ áo.
+可以试穿吗|Kěyǐ shìchuān ma?|Có thể mặc thử không?|试衣间在那边|Shìyījiān zài nàbian.|Phòng thử đồ ở đằng kia.
+大小合适吗|Dàxiǎo héshì ma?|Kích cỡ vừa không?|有大一点的吗|Yǒu dà yìdiǎn de ma?|Có cái nào lớn hơn chút không?
+喜欢什么颜色|Xǐhuan shénme yánsè?|Bạn thích màu gì?|有黑色的吗|Yǒu hēisè de ma?|Có màu đen không?
+可以便宜一点吗|Kěyǐ piányi yìdiǎn ma?|Có thể bớt chút không?|买两件可以打折|Mǎi liǎng jiàn kěyǐ dǎzhé.|Mua hai cái thì được giảm.
+#Đi tàu điện ở Đài Bắc|Hỏi đường từ cửa ga đến đúng sân ga, rồi xác nhận có cần đổi tuyến không.|Ở Đài Loan bạn sẽ nghe “jiéyùn” khi người ta nói đến tàu điện đô thị.
+捷运站在哪里|Jiéyùnzhàn zài nǎlǐ?|Ga tàu điện ở đâu?|在对面|Zài duìmiàn.|Ở phía đối diện.
+请问，怎么去台北车站|Qǐngwèn, zěnme qù Táiběi Chēzhàn?|Cho hỏi đến ga chính Đài Bắc thế nào?|坐红线|Zuò hóngxiàn.|Đi tuyến đỏ.
+要换车吗|Yào huàn chē ma?|Có cần đổi tàu không?|不用，直接坐到那一站|Bú yòng, zhíjiē zuò dào nà yí zhàn.|Không, cứ đi thẳng đến ga đó.
+从哪个出口出去|Cóng nǎ ge chūkǒu chūqu?|Ra cửa nào?|从三号出口出去|Cóng sān hào chūkǒu chūqu.|Ra cửa số ba.
+#Đi xe buýt|Hỏi đúng xe, số trạm còn lại và nhờ báo khi đến nơi. Đổi điểm đến ở lượt sau.|Phân biệt “shàng chē” (lên xe) và “xià chē” (xuống xe).
+这班车到海边吗|Zhè bān chē dào hǎibiān ma?|Xe này đến bờ biển không?|到，请上车|Dào, qǐng shàng chē.|Có, mời lên xe.
+还有几站|Hái yǒu jǐ zhàn?|Còn mấy trạm?|还有三站|Hái yǒu sān zhàn.|Còn ba trạm.
+到了可以告诉我吗|Dào le kěyǐ gàosu wǒ ma?|Đến nơi báo tôi được không?|没问题|Méi wèntí.|Không vấn đề gì.
+下一站下车吗|Xià yí zhàn xià chē ma?|Xuống trạm kế tiếp à?|对，记得按铃|Duì, jìde àn líng.|Đúng, nhớ bấm chuông.
+#Đi taxi|Đưa địa chỉ, hỏi thời gian đi và chọn nơi xuống xe.|Nghe “duō jiǔ” để biết người kia hỏi thời lượng. “Jǐ diǎn” hỏi mấy giờ.
+您要去哪里|Nín yào qù nǎlǐ?|Anh muốn đi đâu?|请送我去这个地址|Qǐng sòng wǒ qù zhège dìzhǐ.|Cho tôi đến địa chỉ này.
+大概要多久|Dàgài yào duō jiǔ?|Mất khoảng bao lâu?|大概二十分钟|Dàgài èrshí fēnzhōng.|Khoảng hai mươi phút.
+现在堵车吗|Xiànzài dǔchē ma?|Bây giờ có tắc đường không?|有一点|Yǒu yìdiǎn.|Có một chút.
+在哪里停车|Zài nǎlǐ tíng chē?|Dừng xe ở đâu?|在这里停就好|Zài zhèlǐ tíng jiù hǎo.|Dừng ở đây là được.
+#Đặt vé và nghe giờ|Mua vé một chiều cho hai người. Đổi giờ đi và hỏi lại sân ga.|Nghe giờ trước rồi mới nghe phút. “Bàn” sau giờ nghĩa là rưỡi.
+你要买几张票|Nǐ yào mǎi jǐ zhāng piào?|Bạn muốn mua mấy vé?|两张去台中的票|Liǎng zhāng qù Táizhōng de piào.|Hai vé đi Đài Trung.
+单程还是来回|Dānchéng háishi láihuí?|Một chiều hay khứ hồi?|单程，谢谢|Dānchéng, xièxie.|Một chiều, cảm ơn.
+下一班几点开|Xià yì bān jǐ diǎn kāi?|Chuyến tiếp theo chạy mấy giờ?|下午两点半|Xiàwǔ liǎng diǎn bàn.|Hai giờ rưỡi chiều.
+在哪个月台上车|Zài nǎ ge yuètái shàng chē?|Lên tàu ở sân ga nào?|第二月台|Dì èr yuètái.|Sân ga số hai.
+#Đến sân bay|Đóng vai hành khách từ khi tìm quầy đến khi xác nhận giờ lên máy bay.|Tập nhận ra “hángbān” (chuyến bay) và “dēngjīkǒu” (cửa lên máy bay).
+请问，在哪里办理登机手续|Qǐngwèn, zài nǎlǐ bànlǐ dēngjī shǒuxù?|Cho hỏi làm thủ tục bay ở đâu?|请去六号柜台|Qǐng qù liù hào guìtái.|Mời đến quầy số sáu.
+有行李要托运吗|Yǒu xíngli yào tuōyùn ma?|Có hành lý ký gửi không?|有，一个箱子|Yǒu, yí ge xiāngzi.|Có, một va li.
+登机口在哪里|Dēngjīkǒu zài nǎlǐ?|Cửa lên máy bay ở đâu?|上楼以后右转|Shàng lóu yǐhòu yòuzhuǎn.|Lên lầu rồi rẽ phải.
+几点开始登机|Jǐ diǎn kāishǐ dēngjī?|Mấy giờ bắt đầu lên máy bay?|早上八点四十|Zǎoshang bā diǎn sìshí.|Tám giờ bốn mươi sáng.
+#Nhận phòng khách sạn|Nhận phòng, xác nhận số đêm và hỏi giờ ăn sáng. Đổi số đêm khi tập lại.|Phân biệt “wǎn” (đêm) và “tiān” (ngày) khi nói thời gian lưu trú.
+您有预订吗|Nín yǒu yùdìng ma?|Anh đã đặt phòng chưa?|有，我在网上订的|Yǒu, wǒ zài wǎngshang dìng de.|Rồi, tôi đặt qua mạng.
+请出示护照|Qǐng chūshì hùzhào.|Xin cho xem hộ chiếu.|好的，给您|Hǎo de, gěi nín.|Vâng, gửi anh ạ.
+您住几晚|Nín zhù jǐ wǎn?|Anh ở mấy đêm?|我住三晚|Wǒ zhù sān wǎn.|Tôi ở ba đêm.
+早餐几点开始|Zǎocān jǐ diǎn kāishǐ?|Mấy giờ bắt đầu bữa sáng?|七点开始，在二楼|Qī diǎn kāishǐ, zài èr lóu.|Bắt đầu lúc bảy giờ ở tầng hai.
+#Nhờ lễ tân hỗ trợ|Báo một sự cố trong phòng rồi xin gửi hành lý sau khi trả phòng.|Nghe “le” cuối câu để nhận ra tình trạng vừa thay đổi như “huài le”.
+有什么需要帮忙的吗|Yǒu shénme xūyào bāngmáng de ma?|Anh cần giúp gì không?|房间的空调坏了|Fángjiān de kōngtiáo huài le.|Điều hòa trong phòng hỏng rồi.
+可以换房间吗|Kěyǐ huàn fángjiān ma?|Đổi phòng được không?|我帮您查一下|Wǒ bāng nín chá yíxià.|Tôi kiểm tra giúp anh.
+几点退房|Jǐ diǎn tuìfáng?|Mấy giờ trả phòng?|中午十二点以前|Zhōngwǔ shí'èr diǎn yǐqián.|Trước mười hai giờ trưa.
+可以寄存行李吗|Kěyǐ jìcún xíngli ma?|Có thể gửi hành lý không?|可以，几点来取|Kěyǐ, jǐ diǎn lái qǔ?|Được, mấy giờ anh đến lấy?
+#Khi nghe không kịp|Nhờ người khác nói lại, chỉ bản đồ và xác nhận hướng đi bằng lời của bạn.|Dùng câu xin nhắc lại ngay khi mất dấu. Đừng chờ đến cuối cuộc trò chuyện.
+听得懂吗|Tīng de dǒng ma?|Bạn nghe hiểu được không?|不好意思，我听不懂|Bù hǎoyìsi, wǒ tīng bu dǒng.|Xin lỗi, tôi nghe không hiểu.
+可以再说一遍吗|Kěyǐ zài shuō yí biàn ma?|Bạn nói lại được không?|好，我说慢一点|Hǎo, wǒ shuō màn yìdiǎn.|Được, tôi sẽ nói chậm hơn.
+可以指给我看吗|Kěyǐ zhǐ gěi wǒ kàn ma?|Chỉ cho tôi xem được không?|你看，就在这里|Nǐ kàn, jiù zài zhèlǐ.|Bạn xem, ngay ở đây.
+你的意思是往右走吗|Nǐ de yìsi shì wǎng yòu zǒu ma?|Ý bạn là đi về bên phải à?|对，没错|Duì, méi cuò.|Đúng rồi.
+#Tìm đồ để quên|Mô tả đồ bị mất, màu sắc và lần cuối nhìn thấy nó. Thử đổi ví thành điện thoại.|Nghe từ để hỏi trước. “Shénme” hỏi cái gì, “nǎlǐ” hỏi ở đâu.
+怎么了|Zěnme le?|Có chuyện gì thế?|我的钱包不见了|Wǒ de qiánbāo bú jiàn le.|Tôi mất ví rồi.
+是什么颜色的|Shì shénme yánsè de?|Nó màu gì?|是棕色的|Shì zōngsè de.|Màu nâu.
+你最后在哪里看到的|Nǐ zuìhòu zài nǎlǐ kàndào de?|Bạn thấy nó lần cuối ở đâu?|在出租车上|Zài chūzūchē shang.|Trên taxi.
+这是你的手机吗|Zhè shì nǐ de shǒujī ma?|Đây là điện thoại của bạn à?|对，是我的|Duì, shì wǒ de.|Đúng, của tôi.
+#Hỏi khi cần giúp đỡ|Mô tả chỗ khó chịu và hỏi người bên cạnh xem có thể giúp gì.|Tập nói “qǐng bāng wǒ” (xin giúp tôi) liền một cụm để dễ nhớ.
+你还好吗|Nǐ hái hǎo ma?|Bạn vẫn ổn chứ?|我有点不舒服|Wǒ yǒudiǎn bù shūfu.|Tôi thấy hơi khó chịu.
+哪里不舒服|Nǎlǐ bù shūfu?|Bạn khó chịu ở đâu?|我肚子疼|Wǒ dùzi téng.|Tôi đau bụng.
+附近有药店吗|Fùjìn yǒu yàodiàn ma?|Gần đây có hiệu thuốc không?|路口有一家|Lùkǒu yǒu yì jiā.|Ở góc đường có một tiệm.
+需要帮忙吗|Xūyào bāngmáng ma?|Bạn cần giúp không?|请帮我叫救护车|Qǐng bāng wǒ jiào jiùhùchē.|Xin gọi xe cấp cứu giúp tôi.
+#Một ngày của bạn|Kể lịch sinh hoạt của chính bạn. Hỏi người kia hai câu về ngày của họ.|Thử nghe từ chỉ thời gian trước, rồi mới nghe hành động xảy ra lúc đó.
+你平时几点起床|Nǐ píngshí jǐ diǎn qǐchuáng?|Bạn thường dậy mấy giờ?|我七点起床|Wǒ qī diǎn qǐchuáng.|Tôi dậy lúc bảy giờ.
+你怎么去上班|Nǐ zěnme qù shàngbān?|Bạn đi làm bằng gì?|我骑摩托车去|Wǒ qí mótuōchē qù.|Tôi đi xe máy.
+你午饭在哪里吃|Nǐ wǔfàn zài nǎlǐ chī?|Bạn ăn trưa ở đâu?|我在公司附近吃|Wǒ zài gōngsī fùjìn chī.|Tôi ăn gần công ty.
+晚上你做什么|Wǎnshang nǐ zuò shénme?|Buổi tối bạn làm gì?|我学半个小时中文|Wǒ xué bàn ge xiǎoshí Zhōngwén.|Tôi học tiếng Trung nửa tiếng.
+#Nói về bản thân|Trò chuyện với người mới quen. Thay các chi tiết mẫu bằng thông tin của bạn.|Thêm “nǐ ne?” sau mỗi câu trả lời rồi nghe xem hai người có điểm chung nào.
+你住在哪里|Nǐ zhù zài nǎlǐ?|Bạn sống ở đâu?|我住在越南|Wǒ zhù zài Yuènán.|Tôi sống ở Việt Nam.
+你做什么工作|Nǐ zuò shénme gōngzuò?|Bạn làm nghề gì?|我做软件开发|Wǒ zuò ruǎnjiàn kāifā.|Tôi làm nghề lập trình.
+你家有几口人|Nǐ jiā yǒu jǐ kǒu rén?|Nhà bạn có mấy người?|我家有四口人|Wǒ jiā yǒu sì kǒu rén.|Nhà tôi có bốn người.
+你常来这里吗|Nǐ cháng lái zhèlǐ ma?|Bạn hay đến đây không?|这是我第一次来|Zhè shì wǒ dì yī cì lái.|Đây là lần đầu tôi đến.
+#Sở thích và chụp ảnh|Nói về ảnh đường phố, xin phép chụp ảnh rồi nhờ chụp giúp một tấm.|Phân biệt “gěi nǐ pāi” (chụp bạn) và “bāng wǒ pāi” (chụp giúp tôi).
+你有什么爱好|Nǐ yǒu shénme àihào?|Bạn có sở thích gì?|我喜欢拍照|Wǒ xǐhuan pāizhào.|Tôi thích chụp ảnh.
+你喜欢拍什么|Nǐ xǐhuan pāi shénme?|Bạn thích chụp gì?|我喜欢拍街景|Wǒ xǐhuan pāi jiējǐng.|Tôi thích chụp cảnh đường phố.
+可以给你拍张照吗|Kěyǐ gěi nǐ pāi zhāng zhào ma?|Mình chụp bạn một tấm được không?|不好意思，不太方便|Bù hǎoyìsi, bú tài fāngbiàn.|Xin lỗi, mình không tiện lắm.
+可以帮我拍张照吗|Kěyǐ bāng wǒ pāi zhāng zhào ma?|Bạn chụp giúp mình một tấm nhé?|好啊，看这里|Hǎo a, kàn zhèlǐ.|Được, nhìn bên này nhé.
+#Rủ bạn đi cà phê|Hẹn gặp một người bạn. Đổi giờ một lần rồi nhắc lại cả giờ lẫn địa điểm.|Chú ý “ba” cuối câu khi người nói đưa ra một lời đề nghị.
+周六有空吗|Zhōuliù yǒu kòng ma?|Thứ Bảy bạn rảnh không?|下午有空|Xiàwǔ yǒu kòng.|Buổi chiều mình rảnh.
+一起喝咖啡吧|Yìqǐ hē kāfēi ba.|Cùng đi uống cà phê nhé.|好啊，几点见|Hǎo a, jǐ diǎn jiàn?|Được đấy, mấy giờ gặp?
+三点可以吗|Sān diǎn kěyǐ ma?|Ba giờ được không?|四点比较好|Sì diǎn bǐjiào hǎo.|Bốn giờ thì tốt hơn.
+在哪里碰面|Zài nǎlǐ pèngmiàn?|Gặp ở đâu?|在车站门口见吧|Zài chēzhàn ménkǒu jiàn ba.|Gặp trước cửa ga nhé.
+#Thời tiết và đổi kế hoạch|Rủ bạn ra biển, nghe tin có mưa rồi cùng chọn một nơi khác để đi.|Nối nguyên nhân và đề xuất bằng hai câu ngắn. Thử lại khi trời nắng.
+今天天气怎么样|Jīntiān tiānqì zěnmeyàng?|Hôm nay thời tiết thế nào?|有点热|Yǒudiǎn rè.|Hơi nóng.
+明天会下雨吗|Míngtiān huì xià yǔ ma?|Ngày mai trời có mưa không?|可能会下雨|Kěnéng huì xià yǔ.|Có thể sẽ mưa.
+还去海边吗|Hái qù hǎibiān ma?|Vẫn đi biển chứ?|我们改天去吧|Wǒmen gǎitiān qù ba.|Để hôm khác đi nhé.
+那我们去哪里|Nà wǒmen qù nǎlǐ?|Vậy mình đi đâu?|去看电影怎么样|Qù kàn diànyǐng zěnmeyàng?|Đi xem phim thì sao?
+#Hỏi và gợi ý chỗ chơi|Xin gợi ý một nơi chụp ảnh. Hỏi thời điểm, đường đi và lý do nên đến.|Dùng “yīnwèi” (vì) để bổ sung một lý do sau khi trả lời.
+附近有什么好玩的|Fùjìn yǒu shénme hǎowán de?|Gần đây có gì hay để chơi?|你可以去逛夜市|Nǐ kěyǐ qù guàng yèshì.|Bạn có thể đi dạo chợ đêm.
+哪里适合拍照|Nǎlǐ shìhé pāizhào?|Chỗ nào hợp để chụp ảnh?|我推荐这条老街|Wǒ tuījiàn zhè tiáo lǎojiē.|Tôi gợi ý con phố cổ này.
+什么时候去比较好|Shénme shíhou qù bǐjiào hǎo?|Đi lúc nào thì tốt hơn?|傍晚去最好|Bàngwǎn qù zuì hǎo.|Đi lúc chiều muộn là tốt nhất.
+为什么呢|Wèishénme ne?|Vì sao vậy?|因为那时候光线很好|Yīnwèi nà shíhou guāngxiàn hěn hǎo.|Vì lúc đó ánh sáng rất đẹp.
+#Kể chuyện hôm qua|Kể lại ba việc đã làm hôm qua rồi hỏi người nghe về ngày của họ.|Nhận ra thứ tự nhờ “xiān” (trước) và “ránhòu” (sau đó).
+你昨天去哪里了|Nǐ zuótiān qù nǎlǐ le?|Hôm qua bạn đi đâu?|我去了淡水|Wǒ qù le Dànshuǐ.|Tôi đi Đạm Thủy.
+跟谁一起去的|Gēn shéi yìqǐ qù de?|Bạn đi cùng ai?|跟朋友一起去的|Gēn péngyou yìqǐ qù de.|Tôi đi cùng bạn.
+你们做了什么|Nǐmen zuò le shénme?|Các bạn đã làm gì?|我们先逛了老街|Wǒmen xiān guàng le lǎojiē.|Đầu tiên chúng tôi dạo phố cổ.
+然后呢|Ránhòu ne?|Rồi sao nữa?|然后去看了日落|Ránhòu qù kàn le rìluò.|Sau đó đi ngắm hoàng hôn.
+#So sánh và nêu ý kiến|Cùng chọn điểm đi chơi. Nêu sở thích, giải thích rồi hỏi ý kiến người kia.|Nghe “gèng” (hơn) và “tài” (quá) để phân biệt thích hơn với chê quá mức.
+你觉得这里怎么样|Nǐ juéde zhèlǐ zěnmeyàng?|Bạn thấy chỗ này thế nào?|很漂亮，就是人太多了|Hěn piàoliang, jiùshì rén tài duō le.|Rất đẹp, chỉ là đông quá.
+你更喜欢哪里|Nǐ gèng xǐhuan nǎlǐ?|Bạn thích nơi nào hơn?|我更喜欢海边|Wǒ gèng xǐhuan hǎibiān.|Tôi thích bờ biển hơn.
+这里比那里安静吗|Zhèlǐ bǐ nàlǐ ānjìng ma?|Ở đây yên tĩnh hơn chỗ kia à?|对，安静多了|Duì, ānjìng duō le.|Ừ, yên tĩnh hơn nhiều.
+那我们去海边吧|Nà wǒmen qù hǎibiān ba.|Vậy mình ra biển nhé.|好主意，走吧|Hǎo zhǔyi, zǒu ba.|Ý hay đấy, đi thôi.
+#Khi kế hoạch thay đổi|Xử lý một chuyến xe bị lỡ. Báo trễ, xin lỗi và thống nhất cách đi mới.|Thử đặt một điều kiện khác sau “rúguǒ” (nếu) như mưa hoặc tắc đường.
+你到哪里了|Nǐ dào nǎlǐ le?|Bạn đến đâu rồi?|不好意思，我还在路上|Bù hǎoyìsi, wǒ hái zài lùshang.|Xin lỗi, tôi vẫn đang trên đường.
+怎么这么晚|Zěnme zhème wǎn?|Sao muộn thế?|我没赶上车|Wǒ méi gǎnshàng chē.|Tôi bị lỡ xe.
+还要多久才到|Hái yào duō jiǔ cái dào?|Còn bao lâu nữa mới đến?|再过十分钟就到|Zài guò shí fēnzhōng jiù dào.|Mười phút nữa là đến.
+如果来不及怎么办|Rúguǒ lái bu jí zěnme bàn?|Nếu không kịp thì sao?|那就坐出租车吧|Nà jiù zuò chūzūchē ba.|Vậy thì đi taxi nhé.
+#Một ngày tự đi du lịch|Ghép ba cảnh liên tiếp. Đi từ khách sạn đến ga, gọi đồ ăn rồi trò chuyện với một người mới gặp.|Tự thêm một chi tiết bất ngờ, chẳng hạn hết vé. Xin nhắc lại hoặc đề xuất phương án khác.
+今天有什么安排|Jīntiān yǒu shénme ānpái?|Hôm nay bạn có kế hoạch gì?|我想先去车站买票|Wǒ xiǎng xiān qù chēzhàn mǎi piào.|Tôi muốn đến ga mua vé trước.
+这班车没票了|Zhè bān chē méi piào le.|Chuyến này hết vé rồi.|那下一班还有票吗|Nà xià yì bān hái yǒu piào ma?|Thế chuyến sau còn vé không?
+午饭想吃什么|Wǔfàn xiǎng chī shénme?|Bữa trưa bạn muốn ăn gì?|我想尝尝当地的小吃|Wǒ xiǎng chángchang dāngdì de xiǎochī.|Tôi muốn thử món ăn vặt địa phương.
+这次旅行怎么样|Zhè cì lǚxíng zěnmeyàng?|Chuyến đi này thế nào?|玩得很开心，还想再来|Wán de hěn kāixīn, hái xiǎng zài lái.|Tôi đi chơi rất vui, còn muốn quay lại.

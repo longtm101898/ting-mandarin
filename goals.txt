@@ -1,0 +1,30 @@
+Chào khách khi vào cửa hàng|Giới thiệu mình là người Việt Nam|Hỏi đường đến nhà ga|Xin nhắc lại khi chưa hiểu
+Chọn món mình muốn|Gọi hai phần ăn|Chọn ăn tại chỗ hoặc mang đi|Từ chối gọi thêm món
+Đếm từ một đến mười|Hỏi giá một món đồ|Phân biệt 15 và 50|Nghe tổng số tiền
+Hỏi đường đến nhà vệ sinh|Phân biệt bên trái và bên phải|Xác nhận chỗ rẽ|Ước lượng thời gian đi bộ
+Hỏi tên và giới thiệu mình|Nói lý do đi du lịch|Nhờ người khác nói chậm|Kết thúc cuộc trò chuyện
+Gọi một ly trà sữa|Chọn cỡ ly|Chọn lượng đường|Chọn lượng đá
+Xin bàn cho hai người|Xin xem thực đơn|Hỏi món được yêu thích|Hỏi món có cay không
+Nói về chế độ ăn|Yêu cầu không thêm hành|Gọi thêm trứng|Xin thêm một chén cơm
+Gọi tính tiền|Hỏi có thể trả bằng thẻ không|Từ chối lấy túi|Nhận tiền thừa
+Hỏi xem có thể mặc thử|Xin đổi sang cỡ lớn hơn|Tìm màu mình thích|Hỏi về mức giảm giá
+Tìm ga tàu điện|Hỏi tuyến đến ga chính Đài Bắc|Hỏi có cần đổi tàu không|Tìm đúng cửa ra
+Xác nhận xe có đi biển|Hỏi còn bao nhiêu trạm|Nhờ báo khi đến nơi|Xác nhận trạm cần xuống
+Đưa địa chỉ cho tài xế|Hỏi thời gian di chuyển|Hỏi tình hình giao thông|Chọn điểm xuống xe
+Mua vé đi Đài Trung|Chọn vé một chiều|Nghe giờ khởi hành|Xác nhận sân ga
+Tìm quầy làm thủ tục|Trả lời về hành lý ký gửi|Tìm cửa lên máy bay|Nghe giờ lên máy bay
+Xác nhận đã đặt phòng|Xuất trình hộ chiếu|Xác nhận số đêm ở lại|Hỏi giờ ăn sáng
+Báo điều hòa bị hỏng|Nhờ đổi phòng|Hỏi giờ trả phòng|Gửi hành lý tại quầy
+Nói khi chưa nghe hiểu|Xin người khác nhắc lại|Nhờ chỉ vị trí trên bản đồ|Xác nhận hướng đi
+Báo mất ví|Mô tả màu sắc|Nói nơi cuối cùng thấy đồ|Xác nhận đồ của mình
+Nói mình thấy không khỏe|Mô tả chỗ đau|Tìm hiệu thuốc gần nhất|Nhờ gọi xe cấp cứu
+Nói về giờ thức dậy|Kể cách đi làm|Kể mình ăn trưa ở đâu|Nói về thói quen buổi tối
+Nói về nơi mình sống|Giới thiệu công việc|Giới thiệu gia đình|Kể về lần đầu đến đây
+Chia sẻ sở thích|Nói về chụp ảnh đường phố|Xin phép chụp chân dung|Nhờ chụp ảnh giúp
+Hỏi lịch cuối tuần|Rủ bạn đi cà phê|Thống nhất giờ hẹn|Chọn nơi gặp nhau
+Miêu tả thời tiết|Hỏi về thời tiết ngày mai|Đề nghị dời lịch đi biển|Rủ bạn đi xem phim
+Hỏi chỗ vui chơi|Tìm nơi chụp ảnh|Hỏi thời điểm đẹp nhất|Giải thích lý do
+Kể hôm qua đi đâu|Nói đã đi cùng ai|Kể việc đầu tiên|Kể việc tiếp theo
+Nêu nhận xét về một nơi|So sánh hai điểm đến|Mô tả nơi yên tĩnh hơn|Thống nhất đi biển
+Báo mình đang trên đường|Giải thích vì sao đến trễ|Báo thời gian đến|Đề xuất cách di chuyển khác
+Nói kế hoạch hôm nay|Hỏi chuyến khác khi hết vé|Thử đặc sản địa phương|Kể cảm nhận sau chuyến đi

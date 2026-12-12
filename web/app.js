@@ -1,0 +1,1275 @@
+import { play, stop } from './player.js'
+import { draw } from './scene-art.js'
+const $ = (s) => document.querySelector(s),
+  main = $('main'),
+  modal = $('dialog')
+const paths = {
+  search: 'M18 10.5A7.5 7.5 0 1 1 3 10.5a7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+  talk: 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 10v2m5-5v8m5-6v4',
+  mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6',
+  ear: 'M4 10a8 8 0 1 1 15 4l-4 5a4 4 0 0 1-7-2 M8 10a4 4 0 1 1 7 3l-2 2',
+  home: 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
+  map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2Z M9 3v16m6-14v16',
+  book: 'M5 4q0-1 2-1h10q2 0 2 1v17l-7-4-7 4Z',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
+  play: 'M6 4q0-2 2-1l13 8q1 1 0 2L8 21q-2 1-2-1Z',
+  chat: 'M8 17H6l-4 3 1-5A8 8 0 1 1 17 9 M22 15a6 6 0 1 0-3 5l3 1-1-3Q22 17 22 15Z',
+  bar: 'M5 20v-6M12 20V9m7 11V4',
+  sound: 'M3 9v6h4l5 4V5L7 9Z M16 8q4 4 0 8m3-11q7 7 0 14',
+  eye: 'M2 12Q12 -4 22 12Q12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  off: 'M2 2l20 20M9 5Q16 3 22 12l-3 4M6 6l-4 6q6 9 14 6M10 10q-3 5 4 4',
+  bulb: 'M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9Z M10 21h4M12 17v-6',
+  check: 'M5 12l5 5L20 6',
+  close: 'M5 5l14 14 M5 19 19 5',
+  pause: 'M8 5v14M16 5v14',
+  list: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
+  replay: 'M3 10a9 9 0 1 1 2 8 M3 4v6h6',
+}
+function icon(k) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="${['bar', 'pause'].includes(k) ? 3 : 1.9}" stroke-linecap="round" stroke-linejoin="round" fill="${k === 'play' ? 'currentColor' : 'none'}"><path d="${paths[k]}"/></svg>`
+}
+const fire =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff742d" d="M12 1C12 6 7 7 8 12c-2-1-3-3-3-4C-1 19 8 23 12 23c9 0 13-11 4-17 1 4-1 4-1 4 1-6-3-9-3-9Z"/><path fill="#ffd260" d="M12 12c0 3-4 4-4 7a4 4 0 0 0 8-1c0-3-4-6-4-6Z"/></svg>'
+const nav = [
+  ['home', 'Hôm nay'],
+  ['map', 'Lộ trình'],
+  ['talk', 'Thực hành'],
+  ['book', 'Sổ tay'],
+  ['bar', 'Tiến độ'],
+]
+const stages = [
+  'Bắt đầu giao tiếp',
+  'Ăn uống và mua sắm',
+  'Đi lại khi du lịch',
+  'Lưu trú và nhờ giúp đỡ',
+  'Chuyện hằng ngày',
+  'Trò chuyện dài hơn',
+]
+const duration = (sec) =>
+  sec >= 3600
+    ? Math.floor(sec / 3600) + ' giờ ' + Math.floor((sec % 3600) / 60) + ' phút'
+    : sec >= 60
+      ? Math.floor(sec / 60) + ' phút'
+      : sec + ' giây'
+const resumeDay = () => {
+  const d = state.resume ?? sessionDay
+  return d && state['e' + d] ? d : core.next() || 180
+}
+let calendarMonth = 0,
+  selectedDate = dayNum(),
+  storedElapsed = 0
+const steps = ['Ôn tập', 'Nghe và nhại', 'Luyện đối đáp', 'Tự kiểm tra']
+const notes = [
+  'Nghe lại một câu cũ và nói theo.',
+  'Chạm nút loa, nhại lại từng cụm ba lần rồi nói liền cả câu.',
+  'Nghe câu A và tự đáp B. Sau đó đổi vai.',
+  'Không nhìn phiên âm, nói lại cả hai vai.',
+]
+const pad = (n) => String(n).padStart(2, '0')
+function dayNum() {
+  return Math.floor((Date.now() + 25200000) / 86400000)
+}
+const date = (n) => new Date(n * 86400000)
+const when = (n) => date(n).toLocaleDateString('vi-VN', { timeZone: 'UTC' })
+const read = (k, f) => {
+  try {
+    return JSON.parse(localStorage.getItem(k)) ?? f
+  } catch {
+    return f
+  }
+}
+const write = (k, v) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v))
+  } catch {}
+}
+let useDevice = read('ting.deviceVoice', false)
+let state = read('ting.state', {}),
+  pending = read('ting.pending', {}),
+  slow = read('ting.slow', false)
+let busy = false,
+  connected = false,
+  retry = false,
+  hydrated = false,
+  loading = true
+let course,
+  core,
+  lines,
+  view,
+  day,
+  month,
+  hidden = false,
+  practice = false,
+  running = false,
+  since = 0,
+  elapsed = 0,
+  toastTimer,
+  utter
+let sessionDay = read('ting.session', 0),
+  answers = new Set(),
+  quiz = false
+function toast(msg) {
+  clearTimeout(toastTimer)
+  $('#toast').textContent = msg
+  toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2700)
+}
+function dates() {
+  for (let d = 1; d <= 180; d++) core.mark(d, state['d' + d] || 0)
+}
+function save(changes) {
+  Object.assign(state, changes)
+  Object.assign(pending, changes)
+  write('ting.state', state)
+  write('ting.pending', pending)
+  dates()
+  sync()
+}
+function syncText() {
+  return busy
+    ? 'Đang đồng bộ…'
+    : connected
+      ? 'Đã đồng bộ với tài khoản'
+      : 'Đang lưu trên thiết bị · Thử đồng bộ lại'
+}
+async function sync(refresh = false) {
+  if (busy) {
+    retry = true
+    return
+  }
+  busy = true
+  document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
+  try {
+    if (refresh || !hydrated) {
+      const r = await fetch('/state', { cache: 'no-store', signal: AbortSignal.timeout?.(9000) })
+      if (!r.ok) throw Error()
+      const remote = await r.json()
+      state = { ...remote, ...pending }
+      hydrated = true
+      write('ting.state', state)
+      dates()
+      if (!loading && !practice && !modal.open && !studying && !document.activeElement?.matches('input,select')) {
+        if (view === 'home' && !location.hash.startsWith('#day-')) {
+          day = resumeDay()
+          elapsed = state['e' + day] || 0
+        }
+        if (view === 'home') elapsed = state['e' + day] || 0
+        render()
+      }
+    }
+    const batch = Object.fromEntries(Object.entries(pending).slice(0, 500))
+    if (Object.keys(batch).length) {
+      const r = await fetch('/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Ting': '1' },
+        body: JSON.stringify(batch),
+        keepalive: true,
+        signal: AbortSignal.timeout?.(9000),
+      })
+      if (!r.ok) throw Error()
+      for (const k in batch) if (pending[k] === batch[k]) delete pending[k]
+      write('ting.pending', pending)
+      if (Object.keys(pending).length) retry = true
+    }
+    connected = true
+  } catch {
+    connected = false
+  } finally {
+    busy = false
+    document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
+    if (retry) {
+      retry = false
+      sync()
+    }
+  }
+}
+function header() {
+  $('nav').innerHTML = nav
+    .map(
+      ([id, str]) =>
+        `<a href="#${id}" ${id === view ? 'aria-current="page"' : ''} class="${id === view ? 'on' : ''}">${icon(id)}${str}</a>`,
+    )
+    .join('')
+  $('#profile').innerHTML =
+    `<button class="streak" data-btn="history" aria-label="Chuỗi ngày học">${fire} ${core.streak(dayNum())} ngày</button><button data-btn="profile" aria-label="Hồ sơ và cài đặt" class="avatar">L</button>`
+}
+let situations = [],
+  scene = -1,
+  walk = [],
+  chosen = null,
+  showQuestion = false,
+  topicFilter = '',
+  term = '',
+  showAll = false,
+  recordOnly = false,
+  missedDeck = false
+const cue = (id) => lines[id]
+function saveConversation() {
+  const complete = walk.length === situations[scene].turns.length
+  write('ting.scenario.' + scene, complete ? [] : walk)
+}
+function restoreConversation(index) {
+  const history = read('ting.scenario.' + index, [])
+  const turns = situations[index].turns
+  if (!Array.isArray(history) || history.length >= turns.length) return []
+  return history.every(
+    (row, j) =>
+      Array.isArray(row) && row.length === 2 && row[0] === turns[j][0] && turns[j].slice(1).includes(row[1]),
+  )
+    ? history
+    : []
+}
+function forTopic(id, topic) {
+  if (id < 240) return Math.floor(id / 8) === topic
+  return situations.some((s) => s.topics.includes(topic + 1) && s.turns.some((turn) => turn.includes(id)))
+}
+function placeFor(id) {
+  return situations.findIndex((s) => s.topics.includes(id))
+}
+function scenarioTile(index, compact = false) {
+  const s = situations[index],
+    resume = restoreConversation(index).length
+  return `<a class="travelTile ${compact ? 'compact' : ''} color-${index % 4}" href="#talk-${index + 1}">
+ <div class="spot">${draw(s.art)}</div>
+ <div><small>${compact ? 'Thực hành theo tình huống' : s.where}</small><h3>${s.title}</h3><span>${resume ? 'Tiếp tục lượt ' + (resume + 1) + '/' + s.turns.length : state['c' + index] ? icon('check') + ' Đã luyện' : s.turns.length + ' lượt đối đáp'}</span></div></a>`
+}
+function phraseLink(i) {
+  if (i < 240) {
+    const dayNo = Math.floor(i / 8) * 6 + Math.floor((i % 8) / 2) + 1
+    return `<a class="link" href="#day-${dayNo}">Ngày ${dayNo}</a>`
+  }
+  const s = situations.findIndex((s) => s.turns.some((turn) => turn.includes(i)))
+  return `<a class="link" href="#talk-${s + 1}">${situations[s].title}</a>`
+}
+function quickLookup() {
+  const query = fold(term)
+  const ids = lines
+    .map((_, i) => i)
+    .filter(
+      (i) =>
+        (i < 240 || i >= 244) &&
+        (!topicFilter || forTopic(i, +topicFilter - 1)) &&
+        (!query ||
+          fold(lines[i][1] + lines[i][2]).includes(query) ||
+          (i < 240 && fold(course[Math.floor(i / 8)].title).includes(query))),
+    )
+  const top = ids.slice(0, showAll ? ids.length : 12)
+  return `<p class="muted sub">${ids.length ? ids.length + ' câu phù hợp' : 'Không tìm thấy. Thử “tàu”, “cà phê” hoặc “duoshao”.'}</p>${top.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')}${ids.length > top.length ? '<button class="outline full sub" data-btn="moreLines">Xem tất cả</button>' : ''}`
+}
+function travelHome() {
+  const n = situations.filter((s, i) => state['c' + i]).length
+  const search = location.hash === '#lookup'
+  return `<div class="spread travelTitle"><h1 class="routeTitle">Thực hành</h1><a href="${search ? '#talk' : '#lookup'}" class="outline">${icon(search ? 'chat' : 'search')}${search ? 'Tình huống' : 'Tra câu'}</a></div>
+ ${
+   search
+     ? `<section class="card lookup"><h2>Tra nhanh ${lines.length - 4} câu</h2><div class="fields">
+ <input type="search" class="lookupText" aria-label="Tra câu" placeholder="Tiếng Việt hoặc Pinyin không dấu">
+ <select aria-label="Chọn chủ đề" id="topicFilter"><option value="">Mọi chủ đề</option>${course.map((t, i) => `<option value="${i + 1}" ${+topicFilter === i + 1 ? 'selected' : ''}>${t.title}</option>`).join('')}</select></div>
+ <div id="found">${quickLookup()}</div></section>`
+     : `<div class="spread journeyIntro"><p>Nghe người đối diện, tự trả lời rồi so với câu mẫu.</p><b>${n}/${situations.length} tình huống</b></div>
+ <div class="journeys">${situations.map((_, i) => scenarioTile(i)).join('')}</div>`
+ }`
+}
+function lineControls(id, allowMic = false) {
+  return `<div class="miniActions"><button class="listen" data-btn="audio" data-i="${id}" aria-label="Nghe mẫu">${icon('sound')}</button>
+ ${allowMic ? `<button class="listen" data-btn="sample" data-i="${id}" aria-label="Ghi âm câu của bạn">${icon('mic')}</button>` : ''}
+ <button class="save ${state['s' + id] ? 'saved' : ''}" data-btn="save" data-i="${id}" aria-label="${state['s' + id] ? 'Bỏ lưu' : 'Lưu vào sổ tay'}">${icon('book')}</button></div>`
+}
+function sequenceControl(ids, label = 'Nghe liền mạch') {
+  return `<button class="sequence" data-btn="sequence" data-list="${ids.join(',')}">${icon('play')}${label}</button>`
+}
+function speakView() {
+  if (scene < 0) return travelHome()
+  const s = situations[scene],
+    step = walk.length,
+    done = step === s.turns.length
+  const back = `<div class="spread sceneLinks"><a href="#talk">${icon('list')}Tình huống</a><button class="speed" data-btn="slow">${icon('clock')}${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div>`
+  const title = `<div class="sceneHeading color-${scene % 4}"><div class="spot">${draw(s.art)}</div><div><small>${s.where}</small><h2>${s.title}</h2></div></div>`
+  if (done) {
+    return `<div class="content">${back}<div class="card conversation">${title}
+  <div class="spread sceneResult"><h3>Đã luyện ${step} lượt</h3>${sequenceControl(walk.flat(), 'Nghe cả đoạn')}</div>
+  ${walk.map(([q, r]) => `<div class="reviewDialogue">${[q, r].map((id, j) => `<div data-sound="${id}" class="speechLine"><div><small>${j ? 'Bạn' : s.role}</small><b>${cue(id)[1]}</b>${cue(id)[2]}</div>${lineControls(id, j)}</div>`).join('')}</div>`).join('')}
+  <div class="spread sceneFoot"><button class="outline" data-btn="repeatScene">Luyện lại</button><a class="primary" href="#talk-${((scene + 1) % situations.length) + 1}">Tình huống khác</a></div></div></div>`
+  }
+  const [q, ...replies] = s.turns[step]
+  const current = chosen !== null
+  return `<div class="content">${back}<section class="card conversation">${title}
+ <div class="turn"><b>Lượt ${step + 1} / ${s.turns.length}</b><div>${s.turns.map((_, i) => `<i class="${i < step ? 'pastTurn' : i === step ? 'thisTurn' : ''}"></i>`).join('')}</div></div>
+ <section class="questionBubble"><div class="spread"><div><small>${s.role}</small>
+ <h2>${showQuestion || current ? cue(q)[1] : 'Nghe và thử đoán nghĩa'}</h2></div>${lineControls(q)}</div>
+ ${showQuestion || current ? `<p>${cue(q)[2]}</p>` : '<button class="link" data-btn="prompt">Xem lời thoại</button>'}</section>
+ <div class="reply"><b>Đến lượt bạn</b>
+ ${
+   current
+     ? `<div class="speechLine"><div><b>${cue(chosen)[1]}</b>${cue(chosen)[2]}</div>${lineControls(chosen, true)}</div><button class="link" data-btn="retrySpeak">${icon('replay')}Thử nói lại</button>`
+     : `<p class="muted">Hãy nói bằng tiếng Trung trước, rồi chạm vào ý bạn chọn để xem câu mẫu.</p>
+ ${replies.map((id) => `<button class="answerIdea" data-btn="say" data-i="${id}">${cue(id)[2]}${icon('eye')}</button>`).join('')}`
+ }</div>
+ <div class="spread sceneFoot"><button class="small" data-btn="prevTurn" ${step ? '' : 'disabled'}>Lượt trước</button>${current ? `<button class="primary" data-btn="nextTurn">${step + 1 === s.turns.length ? 'Hoàn thành' : 'Lượt tiếp theo'}</button>` : ''}</div>
+ </section></div>`
+}
+function mistakeIds() {
+  return lines
+    .map((_, id) => id)
+    .filter((id) => state['m' + id] > 0)
+    .sort((a, b) => state['m' + a] - state['m' + b])
+}
+function mistakeBanner() {
+  const n = mistakeIds().length
+  if (!n) return ''
+  return `<section class="missed"><div><b>${n} câu từng nghe sai</b><p>Ôn lại bằng thẻ nghe.</p></div><button class="outline" data-btn="mistakes">Ôn câu sai</button></section>`
+}
+function playSequence(ids, button) {
+  if (recorder?.state === 'recording') return
+  mine?.pause()
+  const single = ids.length === 1
+  if (
+    useDevice &&
+    single &&
+    window.speechSynthesis?.getVoices().some((v) => /^(zh[-_](TW|CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
+  ) {
+    stop()
+    speaker(cue(ids[0])[0], button, true)
+    return
+  }
+  play(ids, button, { speed: slow ? 0.7 : 1, gap: slow ? 1800 : 950, fail: (id) => speaker(cue(id)[0], button) })
+}
+main.addEventListener('input', (e) => {
+  if (e.target.matches('.lookupText')) term = e.target.value
+  else if (e.target.id === 'topicFilter') topicFilter = e.target.value
+  else return
+  showAll = false
+  $('#found').innerHTML = quickLookup()
+})
+
+const saved = () => lines.map((_, i) => i).filter((i) => state['s' + i])
+function sentence(i) {
+  const [, py, vi] = lines[i],
+    keep = !!state['s' + i],
+    masked = quiz && i % 2 === (practice ? role : 1) && !answers.has(i)
+  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py">${py}</div>${hidden ? '' : `<div class="meaning">${vi}</div>`}`}</div>
+ <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}">${icon('sound')}</button><button class="save ${keep ? 'saved' : ''}" aria-label="${keep ? 'Bỏ lưu' : 'Lưu vào sổ tay'}" aria-pressed="${keep}" data-btn="save" data-i="${i}">${icon('book')}</button></div>`
+}
+function speaker(text, button, preferClip = false) {
+  const back = lines.findIndex((a) => a[0] === text)
+  if (recorder?.state === 'recording') return
+  mine?.pause()
+  function fallback() {
+    if (preferClip && back >= 0 && button.isConnected) {
+      play([back], button, { speed: slow ? 0.7 : 1, fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
+      return
+    }
+    if (!button.isConnected) return
+    if (modal.open && $('#recordArea')) {
+      $('#external').hidden = false
+      return
+    }
+    openDialog(
+      'Nghe phát âm',
+      `<p>Thiết bị chưa phát được giọng tiếng Trung. Bạn có thể mở Google Dịch và nhấn biểu tượng loa.</p><a class="primary full" target="_blank" rel="noopener" href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(text)}&op=translate">Nghe trên Google Dịch</a>`,
+    )
+  }
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return fallback()
+  speechSynthesis.cancel()
+  document.querySelectorAll('.playing').forEach((b) => b.classList.remove('playing'))
+  const voices = speechSynthesis.getVoices()
+  const voice =
+    voices.find((v) => /^zh[-_]TW/i.test(v.lang)) ||
+    voices.find((v) => /^(zh[-_](CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
+  if (voices.length && !voice) return fallback()
+  const u = (utter = new SpeechSynthesisUtterance(text))
+  u.lang = voice?.lang || 'zh-CN'
+  if (voice) u.voice = voice
+  u.rate = slow ? 0.64 : 0.91
+  button.classList.add('playing')
+  u.onend = () => button.classList.remove('playing')
+  u.onerror = (e) => {
+    button.classList.remove('playing')
+    if (u === utter && !['interrupted', 'canceled'].includes(e.error)) fallback()
+  }
+  let started = false
+  u.onstart = () => (started = true)
+  const fail = u.onerror
+  u.onerror = (e) => {
+    started = true
+    fail(e)
+  }
+  try {
+    speechSynthesis.speak(u)
+  } catch {
+    started = true
+    button.classList.remove('playing')
+    fallback()
+  }
+  setTimeout(() => {
+    if (!started && utter === u && button.isConnected) {
+      utter = null
+      speechSynthesis.cancel()
+      button.classList.remove('playing')
+      fallback()
+    }
+  }, 4500)
+}
+function stats() {
+  const today = dayNum(),
+    start = today - ((date(today).getUTCDay() + 6) % 7),
+    days = Array.from({ length: 7 }, (_, i) => start + i)
+  const n = core.count(0, 180),
+    pct = Math.round((n * 100) / 180)
+  return `<div class="card stats"><div class="spread"><h2 class="label"><a href="#bar">${icon('bar')}Tiến độ của bạn</a></h2><strong>${pct}%</strong></div><div class="progress"><div style="width:${(n * 100) / 180}%"></div></div><div class="muted">Đã hoàn thành <b>${n}/180</b> ngày</div>
+ <div class="week"><div class="spread"><h3>Tuần này</h3><span class="small">${days.filter((d) => core.active(d)).length}/7 ngày</span></div>
+ <div class="days">${days.map((d, i) => `<div class="${d === today ? 'now' : ''}">${i === 6 ? 'CN' : 'T' + (i + 2)}<span class="circle ${core.active(d) ? 'done' : ''}" aria-label="${when(d)}">${core.active(d) ? icon('check') : date(d).getUTCDate()}</span></div>`).join('')}</div></div></div>`
+}
+function quizStats() {
+  const results = Object.keys(state)
+    .filter((k) => /^q[0-9]+$/.test(k))
+    .map((k) => {
+      const d = +k.slice(1),
+        total = core.mode(d) < 4 ? 2 : 8
+      return { d, points: state[k], total }
+    })
+    .sort((a, b) => a.points / a.total - b.points / b.total || a.d - b.d)
+  if (!results.length)
+    return `<section class="card"><h3>Kiểm tra nghe</h3><p class="muted sub">Khi vào buổi học, chọn “Kiểm tra” và trả lời hết các câu để lưu điểm.</p></section>`
+  const wrong = results.filter((x) => x.points < x.total)
+  return `<section class="card"><h3>Điểm nghe gần nhất mỗi bài</h3>
+ <p class="muted sub">Đã kiểm tra ${results.length} bài · ${wrong.length} bài cần ôn</p>
+ ${results
+   .slice(0, 5)
+   .map(
+     (x) =>
+       `<a class="past spread" href="#day-${x.d}"><span>Ngày ${x.d} · ${course[core.topic(x.d)].title}</span><b>${x.points}/${x.total}</b></a>`,
+   )
+   .join('')}
+ ${results.length > 5 ? '<p class="small">Hiển thị 5 bài có tỉ lệ đúng thấp nhất. Mở từng bài trong Lộ trình để xem điểm.</p>' : ''}</section>`
+}
+function historyView() {
+  const today = dayNum(),
+    now = date(today)
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + calendarMonth, 1) / 86400000
+  const d = date(start),
+    monthName = 'Tháng ' + (d.getUTCMonth() + 1) + ' · ' + d.getUTCFullYear()
+  const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 86400000
+  const first = start - ((d.getUTCDay() + 6) % 7),
+    total = core.count(0, 180)
+  const byDay = {}
+  for (let i = 1; i <= 180; i++) {
+    const n = state['d' + i]
+    if (n) (byDay[n] ??= []).push(i)
+  }
+  const sec = Object.keys(state)
+    .filter((k) => /^t[0-9]+$/.test(k))
+    .reduce((a, k) => a + state[k], 0)
+  const dates = Array.from({ length: end - start }, (_, i) => i + start)
+  const picked =
+    selectedDate >= start && selectedDate < end
+      ? selectedDate
+      : [...dates].reverse().find((n) => byDay[n] || state['t' + n] || state['h' + n]) || Math.min(today, end - 1)
+  const lessons = byDay[picked] || []
+  const scenesOfDay = situations.map((_, i) => i).filter((i) => (state['h' + picked] || 0) & (1 << i))
+  return `<div class="spread"><h1 class="routeTitle">Tiến độ của bạn</h1><button class="link" data-btn="today">Hôm nay</button></div>
+ <section class="metrics">${[
+   [total + '/180', 'Bài đã học'],
+   [duration(sec), 'Thời gian bấm giờ'],
+   [core.streak(today) + ' ngày', 'Chuỗi hiện tại'],
+   [core.longest() + ' ngày', 'Chuỗi dài nhất'],
+ ]
+   .map(([v, k]) => `<div class="card"><small>${k}</small><h2>${v}</h2></div>`)
+   .join('')}</section>
+ <div class="grid"><section class="card"><div class="spread"><button class="calBtn" data-btn="calendar" data-i="-1" aria-label="Tháng trước" ${calendarMonth <= -120 ? 'disabled' : ''}>‹</button><h2>${monthName}</h2><button class="calBtn" data-btn="calendar" data-i="1" aria-label="Tháng sau" ${calendarMonth >= 0 ? 'disabled' : ''}>›</button></div>
+ <div class="cal">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => `<b>${x}</b>`).join('')}${'<span></span>'.repeat(start - first)}${dates.map((n) => `<button aria-label="${when(n)} · ${byDay[n]?.length || 0} bài" aria-pressed="${n === picked}" data-btn="date" data-i="${n}" ${n > today ? 'disabled' : ''} class="${byDay[n] ? 'done' : state['t' + n] || state['h' + n] ? 'partial' : ''}">${n - start + 1}</button>`).join('')}</div>
+ <div class="legend"><span>Đã luyện</span><span>Đã hoàn thành bài</span></div></section>
+ <aside class="stack"><section class="card"><h2>${when(picked)}</h2><p class="muted sub">${duration(state['t' + picked] || 0)} bấm giờ · ${lessons.length} bài hoàn thành</p>
+ ${scenesOfDay.map((i) => `<a class="past" href="#talk-${i + 1}">${icon('talk')}${situations[i].title}</a>`).join('')}
+ ${lessons.map((n) => `<a href="#day-${n}" class="past">${icon('check')}Ngày ${n} · ${course[core.topic(n)].title}</a>`).join('') || (scenesOfDay.length ? '' : `<p class="sub">${state['t' + picked] ? 'Bạn đã luyện tập nhưng chưa đánh dấu bài nào.' : 'Chưa có hoạt động trong ngày này.'}</p>`)}
+ <a href="#home" class="primary full">${icon('play')}${total === 180 ? 'Ôn bài' : 'Học ngày ' + resumeDay()}</a></section>
+ ${mistakeBanner()}${quizStats()}<section class="card"><h3>Cách tính tiến độ</h3><p class="muted sub">Mỗi ngày hoàn thành bài mới được tính một lần vào chuỗi, theo giờ Việt Nam. Thời gian học chỉ tính khi đồng hồ chạy.</p></section></aside></div>`
+}
+function timeline() {
+  const ph = core.phase(elapsed)
+  return `<div class="card timeline"><h2 class="label">${icon('clock')}Buổi học 30 phút</h2>${steps.map((s, i) => `<div class="row"><span class="tick ${ph === i && practice ? 'current' : ph > i ? 'done' : ''}">${ph > i ? icon('check') : ''}</span>${i === 0 && day === 1 ? 'Làm quen thanh điệu' : s}<small>${[5, 10, 10, 5][i]} phút</small></div>`).join('')}</div>`
+}
+const toggle = () =>
+  `<button class="small" data-btn="hide">${icon(hidden ? 'eye' : 'off')}${hidden ? 'Hiện nghĩa' : 'Ẩn nghĩa'}</button>`
+let drill = 'dialogue',
+  role = 1,
+  round = 0,
+  questions = [],
+  answer = null,
+  score = 0
+function toolsBar() {
+  const ids = Array.from({ length: core.mode(day) < 4 ? 1 : 4 }, (_, j) => core.pair(day, j) * 2).flatMap((i) => [
+    i,
+    i + 1,
+  ])
+  return `<div class="training spread">${!quiz && (!practice || drill === 'dialogue') ? sequenceControl(ids, 'Nghe cả đoạn') : ''}<button class="speed" data-btn="slow">${icon('clock')}${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button><button class="link" data-btn="record">${icon('mic')}Luyện nói</button></div>`
+}
+function training() {
+  const ph = core.phase(elapsed),
+    tone = day === 1 && ph === 0
+  const prev = day > 1 ? core.pair(day - 1, 0) * 2 : 0
+  return `<div class="session">
+ <div class="spread"><span class="badge">NGÀY ${pad(day)}</span><button class="small" data-btn="stop" aria-label="Đóng buổi học">${icon('close')}</button></div>
+ <div class="spread"><h2>${ph === 4 ? 'Đã đủ 30 phút' : tone ? 'Bốn thanh điệu' : steps[ph]}</h2><div class="row"><strong id="time">${clock()}</strong>${ph < 4 ? `<button class="pause" aria-label="${running ? 'Tạm dừng' : 'Tiếp tục'}" data-btn="pause">${icon(running ? 'pause' : 'play')}</button>` : ''}</div></div>
+ <div class="timerline"><div style="width:${elapsed / 18}%"></div></div>
+ <p>${tone ? 'Chạm từng âm để nghe. Nhại lại theo đường giọng bên dưới.' : ph === 4 ? 'Bạn có thể kết thúc buổi học khi đã sẵn sàng.' : notes[ph]}</p>
+ ${tone ? `<div class="tones">${['mā', 'má', 'mǎ', 'mà'].map((x, i) => `<button data-btn="tone" data-i="${i}"><svg viewBox="0 0 42 23"><path d="${['M4 4H38', 'M4 18L38 3', 'M4 10Q17 32 38 3', 'M4 3L38 20'][i]}" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round"/></svg>${x}<small>${['Ngang', 'Lên', 'Hạ rồi lên', 'Xuống'][i]}</small></button>`).join('')}</div>` : ph === 0 ? `<button class="outline" data-btn="audio" data-i="${prev}">${icon('sound')}Nghe câu ngày ${day - 1}</button>` : ''}
+ </div>`
+}
+function sessionView(t, ids) {
+  const title = core.mode(day) < 4 ? t.goals[core.mode(day)] : t.scene
+  return `<div class="studio"><div class="stack">${training()}<div class="wide">${timeline()}</div></div>
+ <div class="stack"><div class="card sheet"><div class="spread"><h2>${t.title}</h2>${drill !== 'test' ? toggle() : ''}</div>
+ <p class="muted sub">${title}</p>
+ <div class="switch">${['Nghe mẫu', 'Đóng vai', 'Kiểm tra'].map((v, i) => `<button aria-pressed="${drill === ['dialogue', 'role', 'test'][i]}" data-btn="mode" data-i="${i}">${v}</button>`).join('')}</div>
+ ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}
+ ${toolsBar()}</div>
+ <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish">${icon('check')}Hoàn thành</button></div>
+ <div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>
+ <div class="narrow">${timeline()}</div></div></div>`
+}
+function shuffle(list) {
+  const a = [...list]
+  for (let i = a.length - 1; i > 0; i--) {
+    let j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+function setMode(i) {
+  drill = ['dialogue', 'role', 'test'][i]
+  role = 1
+  answers.clear()
+  quiz = i === 1
+  if (i === 2) {
+    const indices = Array.from({ length: core.mode(day) < 4 ? 1 : 4 }, (_, i) => core.pair(day, i) * 2).flatMap(
+      (i) => [i, i + 1],
+    )
+    round = 0
+    score = 0
+    answer = null
+    questions = shuffle(indices).map((id) => {
+      const seen = new Set([lines[id][2]])
+      const picks = shuffle(
+        lines
+          .slice(0, 240)
+          .map((_, j) => j)
+          .filter((j) => j % 2 === id % 2 && Math.floor(j / 8) !== Math.floor(id / 8)),
+      )
+        .filter((j) => {
+          if (seen.has(lines[j][2])) return false
+          seen.add(lines[j][2])
+          return true
+        })
+        .slice(0, 2)
+      return { id, picks: shuffle([id, ...picks]) }
+    })
+  }
+}
+function testView() {
+  const q = questions[round]
+  if (!q)
+    return `<div class="result"><h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Bạn đã nhận ra tất cả các câu. Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p><button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
+  return `<div class="question"><p>Câu ${round + 1}/${questions.length} · Bạn nghe thấy gì?</p>
+ <button class="primary" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
+ ${q.picks.map((j) => `<button class="option ${answer === null ? '' : j === q.id ? 'right' : answer === j ? 'wrong' : ''}" ${answer === null ? '' : 'disabled'} data-i="${j}" data-btn="choose">${lines[j][2]} ${answer !== null && j === q.id ? icon('check') : ''}</button>`).join('')}
+ ${answer !== null ? `<div class="feedback" aria-live="polite"><b>${q.id === answer ? 'Đúng rồi!' : 'Nghe lại câu này nhé.'}</b><p>${lines[q.id][1]}</p><p>${lines[q.id][2]}</p><button class="outline" data-btn="advance">${round + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button></div>` : ''}</div>`
+}
+function clock() {
+  return pad(Math.floor((1800 - elapsed) / 60)) + ':' + pad((1800 - elapsed) % 60)
+}
+function home() {
+  const t = course[core.topic(day)],
+    k = core.mode(day),
+    done = state['d' + day],
+    extra = k >= 4
+  const title = t.title
+  const subtitle = extra
+    ? t.scene
+    : day === 1
+      ? 'Tập chào hỏi và cảm ơn khi bước vào cửa hàng.'
+      : day === 2
+        ? 'Tập hỏi và trả lời về quê hương của bạn.'
+        : day === 3
+          ? 'Hỏi vị trí nhà ga và nghe chỉ dẫn.'
+          : day === 4
+            ? 'Nhờ người đối diện nhắc lại khi bạn chưa nghe rõ.'
+            : t.goals[k] + '.'
+  const ids = Array.from({ length: extra ? 4 : 1 }, (_, i) => core.pair(day, i) * 2)
+  if (practice) return sessionView(t, ids)
+  return `<section class="hero"><div class="copy"><div class="meta"><span class="badge">NGÀY ${pad(day)} / 180</span><span class="label">${icon('clock')}30 phút</span>${extra ? `<b>${k === 4 ? 'Đóng vai' : 'Tự kiểm tra'}</b>` : ''}</div>
+ <h1>${title}</h1><p>${subtitle}</p>
+ <div class="actions"><button class="primary" data-btn="start">${icon('play')}${elapsed === 1800 ? 'Kết thúc buổi học' : elapsed ? 'Học tiếp · ' + clock() : done ? 'Ôn lại' : 'Bắt đầu học'}</button>${done && core.next() ? `<a class="outline" href="#day-${core.next()}">Bài tiếp theo</a>` : ''}</div>
+ </div></section>
+
+ <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div><div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
+ ${toolsBar()}${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
+ <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
+ <div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>
+ <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
+ <aside class="stack">${stats()}${mistakeBanner()}${dueBanner()}${timeline()}</aside></div>`
+}
+function mapView() {
+  return `<h1 class="routeTitle">Lộ trình 180 ngày</h1><div class="tabs">${stages.map((s, i) => `<button data-btn="month" data-i="${i}" class="${month === i ? 'selected' : ''}">Tháng ${i + 1}</button>`).join('')}</div>
+ <div class="spread sub"><h2>${stages[month]}</h2><b>${core.count(month * 30, 30)}/30</b></div>
+ <div class="legend"><span>Bài tiếp theo</span><span>Đã hoàn thành</span></div>
+ <div class="lessonGrid">${course
+   .slice(month * 5, month * 5 + 5)
+   .map((t, i) => {
+     const start = month * 30 + i * 6 + 1
+     return `<div class="card"><small>Ngày ${start} – ${start + 5}</small><h3>${t.title}</h3><div class="picker">${Array.from(
+       { length: 6 },
+       (_, j) => {
+         const n = start + j
+         return `<a class="${state['d' + n] ? 'done' : core.next() === n ? 'active' : ''}" href="#day-${n}" aria-label="Ngày ${n}${state['d' + n] ? ', đã hoàn thành' : ''}">${pad(n)}${state['d' + n] ? icon('check') : icon(j === 4 ? 'chat' : j === 5 ? 'list' : 'sound')}</a>`
+       },
+     ).join('')}</div></div>`
+   })
+   .join('')}</div>`
+}
+let deck = [],
+  flipped = false,
+  reviewed = 0,
+  again = 0,
+  deckSize = 0,
+  studying = false,
+  bookFilter = '',
+  onlyDue = false
+function dueIds() {
+  return saved()
+    .filter((i) => core.due(dayNum(), state['r' + i] || 0))
+    .sort((a, b) => (state['r' + a] || 0) - (state['r' + b] || 0))
+}
+function dueBanner() {
+  const n = dueIds().length
+  return n
+    ? `<div class="card recall"><h3>${n} câu đến lúc ôn</h3><p class="small sub">Nghe lại các câu đã lưu trong sổ tay.</p><button class="outline" data-btn="due">Ôn ngay</button></div>`
+    : ''
+}
+function startDeck(only) {
+  missedDeck = only === 'wrong'
+  deck = (missedDeck ? mistakeIds() : only ? dueIds() : shuffle(saved())).slice(0, 10)
+  if (!deck.length) {
+    studying = false
+    return
+  }
+  flipped = false
+  again = 0
+  reviewed = 0
+  deckSize = deck.length
+  studying = true
+  window.scrollTo(0, 0)
+}
+function grade(ok) {
+  if (!deck.length || !flipped) return
+  const item = deck.shift()
+  if (missedDeck) save({ ['m' + item]: ok ? 0 : dayNum() })
+  else save({ ['r' + item]: core.review(dayNum(), state['r' + item] || 0, ok) })
+  if (ok) reviewed++
+  else again++
+  flipped = false
+  render()
+}
+function flashView() {
+  const item = deck[0]
+  if (!deck.length && missedDeck)
+    return `<section class="card result"><h2>Nhớ lại ${reviewed}/${deckSize} câu</h2><p class="sub">${mistakeIds().length ? 'Bạn còn ' + mistakeIds().length + ' câu cần luyện.' : 'Bạn đã ôn hết các câu từng nghe sai.'}</p><div class="actions">${mistakeIds().length ? '<button class="primary" data-btn="mistakes">Ôn tiếp</button>' : ''}<a class="outline" href="#home">Về bài học</a></div></section>`
+  if (!deck.length)
+    return `<section class="card result"><h2>Đã ôn ${deckSize} câu</h2><p class="sub">Bạn nhớ ${reviewed} câu. ${again ? 'Còn ' + again + ' câu cần nghe lại.' : 'Các câu đã nhớ sẽ được hẹn ôn lại.'}</p><div class="actions">${dueIds().length ? '<button class="primary" data-btn="due">Ôn tiếp</button>' : ''}<button class="outline" data-btn="enddeck">Về sổ tay</button></div></section>`
+  const [, py, vi] = lines[item]
+  const gap = Math.floor(core.review(dayNum(), state['r' + item] || 0, 1) / 10) - dayNum()
+  return `<section class="card flash"><div class="spread"><b>Câu ${deckSize - deck.length + 1}/${deckSize}</b><button class="link" data-btn="enddeck">Kết thúc</button></div>
+ <div class="progress"><div style="width:${((deckSize - deck.length) * 100) / deckSize}%"></div></div>
+ <button class="listen" aria-label="Nghe câu đã lưu" data-btn="audio" data-i="${item}">${icon('sound')}</button>
+ <button class="small" data-btn="slow">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button>
+ ${flipped ? `<h2>${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">Xem đáp án</button>`}</section>`
+}
+const fold = (str) =>
+  str
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replaceAll('đ', 'd')
+    .replace(/[^a-z0-9]/g, '')
+function bookList() {
+  const ids = (onlyDue ? dueIds() : saved()).filter((i) =>
+    fold(lines[i].slice(1).join(' ')).includes(fold(bookFilter)),
+  )
+  return ids.length
+    ? ids
+        .map(
+          (i) =>
+            `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<span>${core.due(dayNum(), state['r' + i] || 0) ? 'Đến lúc ôn' : 'Ôn ngày ' + when(Math.floor(state['r' + i] / 10))}</span></div></div>`,
+        )
+        .join('')
+    : '<p class="sub">Không có câu nào phù hợp.</p>'
+}
+function bookView() {
+  const ids = saved(),
+    n = dueIds().length
+  if (studying)
+    return `<section class="content"><h1 class="routeTitle">${missedDeck ? 'Ôn câu từng nghe sai' : 'Ôn bằng thẻ nghe'}</h1>${flashView()}</section>`
+  return `<section class="content"><div class="spread"><h1 class="routeTitle">Sổ tay</h1>${ids.length ? toggle() : ''}</div>${mistakeBanner()}
+ ${
+   ids.length
+     ? `<div class="reviewhead"><div><h2>${n ? 'Có ' + n + ' câu đến lúc ôn' : 'Đã ôn xong hôm nay'}</h2><p>Ôn tối đa 10 câu mỗi lượt.</p></div><button class="primary" data-btn="${n ? 'due' : 'allcards'}">${icon('play')}${n ? 'Ôn ngay' : 'Ôn tự do'}</button></div>
+ <input class="search" type="search" aria-label="Tìm trong sổ tay" placeholder="Tìm bằng Pinyin hoặc tiếng Việt">
+ <div class="spread sub"><button class="small" data-btn="filter">${onlyDue ? 'Đến lúc ôn (' + n + ')' : 'Tất cả (' + ids.length + ')'} · Đổi bộ lọc</button><button class="link" data-btn="slow">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div><div class="card" id="savedList">${bookList()}</div>`
+     : `<div class="card empty">${icon('book')}<h2>Lưu câu bạn muốn ôn</h2><p class="muted">Chạm biểu tượng đánh dấu bên cạnh một câu hội thoại để ôn bằng thẻ nghe.</p><a class="primary" href="#home">Mở bài học</a></div>`
+ }</section>`
+}
+main.addEventListener('input', (e) => {
+  if (e.target.matches('.search')) {
+    bookFilter = e.target.value
+    $('#savedList').innerHTML = bookList()
+  }
+})
+function render() {
+  stop()
+  header()
+  main.innerHTML =
+    (view === 'talk'
+      ? speakView()
+      : view === 'home'
+        ? home()
+        : view === 'bar'
+          ? historyView()
+          : view === 'book'
+            ? bookView()
+            : mapView()) + `<div class="status"><button data-sync data-btn="sync">${syncText()}</button></div>`
+  if ($('.search')) $('.search').value = bookFilter
+  if ($('.lookupText')) $('.lookupText').value = term
+}
+function checkpoint() {
+  const key = 't' + dayNum(),
+    inc = Math.max(0, elapsed - storedElapsed)
+  storedElapsed = elapsed
+  const delta = { ['e' + day]: elapsed, resume: day }
+  if (inc) delta[key] = Math.min(86400, (state[key] || 0) + inc)
+  save(delta)
+}
+function pause() {
+  if (!practice) return
+  if (running) {
+    elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
+    checkpoint()
+  }
+  running = false
+}
+function route() {
+  if (practice) pause()
+  if (modal.open) modal.close()
+  stop()
+  practice = false
+  answers.clear()
+  hidden = false
+  const hash = location.hash.slice(1)
+  view = ['map', 'book', 'bar'].includes(hash) ? hash : 'home'
+  studying = false
+  bookFilter = ''
+  onlyDue = false
+  const path = /^talk-(\d{1,2})$/.exec(hash)
+  scene = path && Number(path[1]) >= 1 && Number(path[1]) <= situations.length ? Number(path[1]) - 1 : -1
+  if (hash === 'talk' || scene >= 0 || hash === 'lookup') {
+    view = 'talk'
+    walk = scene >= 0 ? restoreConversation(scene) : []
+    chosen = null
+    showQuestion = false
+    term = ''
+    topicFilter = ''
+    showAll = false
+  }
+  if (hash === 'mistakes') {
+    view = 'book'
+    startDeck('wrong')
+  }
+  if (hash === 'review') {
+    view = 'book'
+    startDeck(true)
+  }
+  const requested = hash.startsWith('day-') ? Number(hash.split('-')[1]) : 0
+  day = Number.isInteger(requested) && requested >= 1 && requested <= 180 ? requested : resumeDay()
+  month = Math.floor((day - 1) / 30)
+  elapsed = state['e' + day] || 0
+  quiz = view === 'home' && core.mode(day) === 5
+  render()
+  window.scrollTo(0, 0)
+  $('.tabs .selected')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+}
+function openDialog(title, content) {
+  modal.innerHTML = `<div class="dialogHead"><h2>${title}</h2><button aria-label="Đóng" data-btn="close">${icon('close')}</button></div>${content}`
+  if (!modal.open) modal.showModal()
+}
+function finish() {
+  pause()
+  const review = !!state['d' + day]
+  save({ ['d' + day]: state['d' + day] || dayNum(), ['e' + day]: 0, resume: 0 })
+  sessionDay = 0
+  write('ting.session', 0)
+  practice = false
+  quiz = false
+  hidden = false
+  elapsed = 0
+  storedElapsed = 0
+  render()
+  window.scrollTo(0, 0)
+  openDialog(
+    review ? 'Đã ôn lại ngày ' + day : 'Hoàn thành ngày ' + day + '!',
+    `<p>Bạn đã hoàn thành <b>${core.count(0, 180)}/180 ngày</b>. ${core.next() ? 'Bạn có thể nghỉ tại đây hoặc học tiếp.' : 'Bạn đã đi hết lộ trình. Hãy ôn lại những câu đã lưu.'}</p><div class="spread"><button class="outline" data-btn="close">Đóng</button><button data-btn="next" class="primary">${core.next() ? 'Học ngày ' + core.next() : 'Mở sổ tay'}</button></div>`,
+  )
+}
+let recorder = null,
+  mine = null,
+  sample = 0,
+  timeoutMic = null,
+  micVersion = 0
+function openRecorder() {
+  recordOnly = false
+  sample = core.pair(day, 0) * 2 + 1
+  if (practice && drill === 'role') sample = core.pair(day, 0) * 2 + role
+  recordDialog()
+}
+function recordDialog() {
+  const [zh, py, vi] = lines[sample],
+    base = core.topic(day) * 8
+  const ids = recordOnly
+    ? []
+    : core.mode(day) >= 4
+      ? Array.from({ length: 8 }, (_, i) => base + i)
+      : [core.pair(day, 0) * 2, core.pair(day, 0) * 2 + 1]
+  openDialog(
+    'Luyện nói',
+    `<div id="recordArea"><div class="switch" ${recordOnly ? 'style="display:none"' : ''}>${ids.map((id, k) => `<button data-btn="line" data-i="${id}" aria-pressed="${id === sample}">${k % 2 ? 'B' : 'A'}${ids.length > 2 ? Math.floor(k / 2) + 1 : ''}</button>`).join('')}</div>
+ <div class="py">${py}</div><div class="meaning">${vi}</div>
+ <button data-btn="audio" data-i="${sample}" class="outline full sub" id="sample">${icon('sound')}Nghe mẫu</button>
+ <div hidden id="external"><a href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(zh)}&op=translate" class="link" target="_blank" rel="noopener">Nghe qua Google Dịch</a></div>
+ <div id="micControls"><button class="primary full" data-btn="mic">${icon('mic')}Bắt đầu ghi âm</button></div>
+ <div id="micNote" role="status" class="muted sub">Ghi tối đa 15 giây. Nghe lại và so với mẫu. Âm thanh chỉ nằm trên thiết bị và sẽ bị xóa khi đổi câu hoặc đóng cửa sổ.</div></div>`,
+  )
+}
+function endRecording(discard = false) {
+  clearTimeout(timeoutMic)
+  if (discard) micVersion++
+  if (recorder?.state === 'recording') recorder.stop()
+  recorder?.stream.getTracks().forEach((t) => t.stop())
+  if (discard) {
+    recorder = null
+    mine?.pause()
+    if (mine) URL.revokeObjectURL(mine.src)
+    mine = null
+  }
+}
+function playMine() {
+  stop()
+  if (mine) {
+    mine.currentTime = 0
+    mine.play().catch(() => {
+      if ($('#micNote')) $('#micNote').textContent = 'Không phát được bản ghi trên trình duyệt này.'
+    })
+  }
+}
+modal.addEventListener('close', () => {
+  endRecording(true)
+  stop()
+})
+async function recordNow() {
+  endRecording(true)
+  const version = micVersion
+  const note = $('#micNote'),
+    bar = $('#micControls')
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    note.textContent = 'Trình duyệt này chưa hỗ trợ ghi âm. Hãy thử mở trang trong Safari hoặc Chrome.'
+    return
+  }
+  stop()
+  bar.innerHTML = '<b>Đang mở micro…</b>'
+  let stream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (micVersion !== version || !modal.open) {
+      stream.getTracks().forEach((t) => t.stop())
+      return
+    }
+    const rec = (recorder = new MediaRecorder(stream)),
+      parts = []
+    rec.ondataavailable = (e) => {
+      if (e.data.size) parts.push(e.data)
+    }
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop())
+      if (micVersion !== version || !modal.open) return
+      clearTimeout(timeoutMic)
+      $('#sample').disabled = false
+      if (parts.length)
+        mine = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType || parts[0].type })))
+      bar.innerHTML = `${mine ? `<button class="primary full" data-btn="playmine">${icon('play')}Nghe giọng mình</button>` : ''}<button class="outline full sub" data-btn="mic">Ghi lại</button>`
+      note.textContent = mine
+        ? 'So sánh nhịp và thanh điệu với mẫu. Đóng cửa sổ sẽ xóa bản ghi.'
+        : 'Không có âm thanh. Thử ghi lại nhé.'
+    }
+    rec.start()
+    $('#sample').disabled = true
+    bar.innerHTML = `<button class="primary full" data-btn="micstop">${icon('pause')}Dừng ghi âm</button>`
+    note.textContent = 'Đang ghi âm… Tự dừng sau 15 giây.'
+    timeoutMic = setTimeout(() => endRecording(), 15000)
+  } catch {
+    stream?.getTracks().forEach((t) => t.stop())
+    note.textContent =
+      'Chưa mở được micro. Bạn có thể cho phép dùng micro trong trình duyệt hoặc chỉ luyện theo mẫu.'
+    bar.innerHTML = '<button class="outline full" data-btn="mic">Thử lại</button>'
+  }
+}
+function profile() {
+  openDialog(
+    'Hồ sơ của Long',
+    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b><button data-btn="slow" class="outline">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
+  )
+}
+function start() {
+  if (!practice)
+    setMode(
+      core.phase(elapsed) === 3 || core.mode(day) === 5
+        ? 2
+        : core.phase(elapsed) === 2 || core.mode(day) === 4
+          ? 1
+          : 0,
+    )
+  storedElapsed = elapsed
+  if (elapsed >= 1800) {
+    practice = true
+    running = false
+    render()
+    window.scrollTo(0, 0)
+    return
+  }
+  practice = true
+  running = true
+  since = Date.now() - elapsed * 1000
+  sessionDay = day
+  write('ting.session', day)
+  render()
+  window.scrollTo(0, 0)
+}
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-btn]')
+  if (!btn) return
+  const i = Number(btn.dataset.i)
+  switch (btn.dataset.btn) {
+    case 'sequence':
+      playSequence(btn.dataset.list.split(',').map(Number), btn)
+      break
+    case 'voiceMode':
+      useDevice = !useDevice
+      write('ting.deviceVoice', useDevice)
+      profile()
+      break
+    case 'moreLines':
+      showAll = true
+      $('#found').innerHTML = quickLookup()
+      break
+    case 'prompt':
+      showQuestion = true
+      render()
+      break
+    case 'say':
+      chosen = i
+      render()
+      playSequence([i], document.querySelector('.reply .listen'))
+      break
+    case 'retrySpeak':
+      chosen = null
+      render()
+      break
+    case 'prevTurn':
+      if (walk.length) walk.pop()
+      saveConversation()
+      showQuestion = false
+      chosen = null
+      render()
+      break
+    case 'nextTurn':
+      if (scene < 0 || chosen === null) break
+      walk.push([situations[scene].turns[walk.length][0], chosen])
+      chosen = null
+      showQuestion = false
+      saveConversation()
+      if (walk.length === situations[scene].turns.length)
+        save({ ['c' + scene]: dayNum(), ['h' + dayNum()]: (state['h' + dayNum()] || 0) | (1 << scene) })
+      render()
+      window.scrollTo(0, 0)
+      if (walk.length < situations[scene].turns.length)
+        playSequence([situations[scene].turns[walk.length][0]], $('.questionBubble .listen'))
+      break
+    case 'repeatScene':
+      walk = []
+      saveConversation()
+      chosen = null
+      showQuestion = false
+      render()
+      window.scrollTo(0, 0)
+      break
+    case 'sample':
+      stop()
+      sample = i
+      recordOnly = true
+      recordDialog()
+      break
+    case 'mistakes':
+      if (location.hash !== '#mistakes') location.hash = 'mistakes'
+      else {
+        startDeck('wrong')
+        render()
+      }
+      break
+    case 'start':
+      start()
+      break
+    case 'due':
+      if (view !== 'book' || location.hash === '#mistakes') location.hash = 'review'
+      else {
+        startDeck(true)
+        render()
+      }
+      break
+    case 'filter':
+      onlyDue = !onlyDue
+      render()
+      break
+    case 'allcards':
+      startDeck(false)
+      render()
+      break
+    case 'flip':
+      flipped = true
+      render()
+      break
+    case 'again':
+      grade(false)
+      break
+    case 'known':
+      grade(true)
+      break
+    case 'enddeck':
+      studying = false
+      if (location.hash === '#review' || location.hash === '#mistakes') location.hash = 'book'
+      else render()
+      break
+    case 'audio':
+      playSequence([i], btn)
+      break
+    case 'tone':
+      playSequence([240 + i], btn)
+      break
+    case 'mode':
+      setMode(i)
+      render()
+      break
+    case 'swap':
+      role = 1 - role
+      answers.clear()
+      render()
+      break
+    case 'choose':
+      if (answer !== null || !questions[round]) break
+      answer = i
+      const correct = questions[round].id === i
+      if (correct) score++
+      const delta = { ['m' + questions[round].id]: correct ? 0 : dayNum() }
+      if (round === questions.length - 1) delta['q' + day] = score
+      save(delta)
+      render()
+      break
+    case 'advance':
+      answer = null
+      round++
+      render()
+      break
+    case 'record':
+      stop()
+      openRecorder()
+      break
+    case 'mic':
+      recordNow()
+      break
+    case 'micstop':
+      endRecording()
+      break
+    case 'playmine':
+      playMine()
+      break
+    case 'line':
+      endRecording(true)
+      sample = i
+      recordDialog()
+      break
+    case 'show':
+      answers.add(i)
+      render()
+      break
+    case 'save':
+      save({ ['s' + i]: state['s' + i] ? 0 : 1, ['r' + i]: 0 })
+      render()
+      toast(state['s' + i] ? 'Đã lưu vào sổ tay' : 'Đã bỏ lưu')
+      break
+    case 'hide':
+      hidden = !hidden
+      render()
+      break
+    case 'slow':
+      slow = !slow
+      write('ting.slow', slow)
+      if (modal.open) profile()
+      render()
+      break
+    case 'month':
+      month = i
+      render()
+      $('.tabs .selected').scrollIntoView({ inline: 'center', block: 'nearest' })
+      break
+    case 'history':
+      location.hash = 'bar'
+      break
+    case 'calendar':
+      calendarMonth = Math.max(-120, Math.min(0, calendarMonth + i))
+      selectedDate = 0
+      render()
+      break
+    case 'date':
+      selectedDate = i
+      render()
+      break
+    case 'today':
+      calendarMonth = 0
+      selectedDate = dayNum()
+      render()
+      break
+    case 'profile':
+      profile()
+      break
+    case 'pause':
+      if (running) pause()
+      else {
+        running = true
+        since = Date.now() - elapsed * 1000
+      }
+      render()
+      break
+    case 'stop':
+      pause()
+      practice = false
+      quiz = core.mode(day) === 5
+      hidden = false
+      render()
+      window.scrollTo(0, 0)
+      toast('Đã lưu thời gian học')
+      break
+    case 'finish':
+      if (practice && elapsed < 1800) {
+        if (running) pause()
+        render()
+        openDialog(
+          'Kết thúc buổi học?',
+          `<p>Bạn đã học ${duration(elapsed)} trong buổi này. Chọn hoàn thành nếu bạn đã tự nói được câu hôm nay.</p><div class="spread"><button class="outline" data-btn="more">Học tiếp</button><button class="primary" data-btn="confirm">Hoàn thành</button></div>`,
+        )
+      } else finish()
+      break
+    case 'more':
+      modal.close()
+      start()
+      break
+    case 'confirm':
+      modal.close()
+      finish()
+      break
+    case 'undo':
+      openDialog(
+        'Bỏ đánh dấu ngày ' + day + '?',
+        `<p>Bài này sẽ trở về trạng thái chưa hoàn thành.</p><div class="spread"><button class="outline" data-btn="close">Hủy</button><button class="primary" data-btn="remove">Bỏ đánh dấu</button></div>`,
+      )
+      break
+    case 'remove':
+      modal.close()
+      save({ ['d' + day]: 0 })
+      render()
+      break
+    case 'next':
+      modal.close()
+      location.hash = core.next() ? 'day-' + core.next() : 'book'
+      break
+    case 'close':
+      modal.close()
+      break
+    case 'sync':
+      sync(true)
+      break
+  }
+})
+function tick() {
+  if (!running) return
+  const before = core.phase(elapsed),
+    newVal = Math.min(1800, Math.floor((Date.now() - since) / 1000))
+  if (newVal <= elapsed) return
+  elapsed = newVal
+  if (elapsed - storedElapsed >= 15 || elapsed === 1800) checkpoint()
+  if (elapsed === 1800) running = false
+  if (before !== core.phase(elapsed)) {
+    if (drill !== 'test' && core.phase(elapsed) === 2) setMode(1)
+    if (drill !== 'test' && core.phase(elapsed) === 3) setMode(2)
+    render()
+  } else if ($('#time')) {
+    $('#time').textContent = clock()
+    $('.timerline div').style.width = elapsed / 18 + '%'
+  }
+}
+async function init() {
+  const [data, wasm, scenarios] = await Promise.all([
+    fetch('/course.json').then((r) => r.json()),
+    fetch('/course.wasm')
+      .then((r) => r.arrayBuffer())
+      .then((b) => WebAssembly.instantiate(b)),
+    fetch('/situations.json').then((r) => r.json()),
+  ])
+  course = data
+  core = wasm.instance.exports
+  situations = scenarios.scenes
+  lines = [
+    ...data.flatMap((t) => t.pairs.flat()),
+    ...['妈', '麻', '马', '骂'].map((c) => [c, '', '']),
+    ...scenarios.extra,
+  ]
+  dates()
+  await Promise.race([sync(true), new Promise((resolve) => setTimeout(resolve, 2600))])
+  loading = false
+  route()
+  window.addEventListener('hashchange', route)
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href="#home"]')
+    if (link && location.hash === '#home') {
+      e.preventDefault()
+      route()
+    }
+  })
+  window.addEventListener('online', () => sync(true))
+  setInterval(() => {
+    if (!document.hidden && !busy && !connected && Object.keys(pending).length) sync(true)
+  }, 30000)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stop()
+      endRecording(true)
+      if ($('#recordArea')) modal.close()
+      if (running) {
+        pause()
+        render()
+      }
+    } else if (!document.hidden && !practice) sync(true)
+  })
+  addEventListener('pagehide', () => {
+    if (running) pause()
+  })
+  window.speechSynthesis?.getVoices()
+  setInterval(tick, 300)
+}
+init().catch((e) => {
+  console.error(e)
+  main.innerHTML = '<p>Chưa mở được bài học. Hãy kiểm tra kết nối và tải lại trang.</p><a href="/">Tải lại</a>'
+})
