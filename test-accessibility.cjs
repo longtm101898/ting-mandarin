@@ -1,0 +1,249 @@
+// Optional browser checks. See README for Playwright setup and TING_BROWSER=webkit.
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { createServer } = require('node:net')
+const { chromium, webkit } = require('playwright')
+
+async function startServer() {
+  const listener = createServer()
+  await new Promise((resolve, reject) => {
+    listener.once('error', reject)
+    listener.listen(0, '127.0.0.1', resolve)
+  })
+  const { port } = listener.address()
+  await new Promise((resolve) => listener.close(resolve))
+  const host = 'http://127.0.0.1:' + port
+  const child = spawn(process.execPath, ['dev.mjs', '--port', String(port)], { stdio: 'inherit' })
+  for (let i = 0; i < 50; i++) {
+    if (await fetch(host).then((r) => r.ok, () => false)) return { host, child }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  child.kill()
+  throw Error('Development server did not start')
+}
+
+async function testKeyboard(page, host) {
+  const press = (selector) => page.locator(selector).first().press('Enter')
+  const focused = (selector) => page.waitForFunction((s) => document.activeElement?.matches(s), selector)
+  await page.goto(host + '/#day-1')
+  await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+  await page.keyboard.press('Tab')
+  await focused('.skipLink')
+  assert.equal(await page.locator('.skipLink').evaluate((link) => getComputedStyle(link).clipPath), 'none')
+  await page.keyboard.press('Enter')
+  await focused('main')
+  assert.equal(page.url(), host + '/#day-1', 'Skipping navigation must not replace the lesson route')
+  await page.keyboard.press('Tab')
+  await focused('[data-btn="start"]')
+  await page.keyboard.press('Enter')
+  await focused('main')
+  await page.getByRole('timer', { name: 'Thời gian còn lại' }).waitFor()
+  await press('[data-btn="pause"]')
+  await focused('[data-btn="pause"][aria-label="Tiếp tục"]')
+  await press('[data-btn="mode"][data-i="1"]')
+  await focused('[data-btn="mode"][data-i="1"][aria-pressed="true"]')
+  const masked = page.locator('.sheet [data-i="1"][data-btn="audio"]')
+  assert.equal(await masked.getAttribute('aria-describedby'), null, 'Do not expose a hidden answer')
+  await press('[data-btn="show"]')
+  await focused('.sheet [data-i="1"][data-btn="audio"]')
+  assert.equal(await masked.getAttribute('aria-describedby'), 'pinyin-1')
+  await page.locator('#pinyin-1[lang="zh-Latn"]').waitFor()
+  await press('[data-btn="mode"][data-i="2"]')
+  await press('[data-btn="choose"]')
+  await focused('[data-btn="advance"][aria-describedby="scoreVerdict scoreMeaning"]')
+  await page.keyboard.press('Enter')
+  await focused('.question [data-btn="audio"]')
+  assert.match(await page.locator('#questionPrompt').textContent(), /2\/2/)
+  await press('[data-btn="choose"]')
+  await press('[data-btn="advance"]')
+  await focused('.result h2')
+  await press('[data-btn="stop"]')
+  await focused('[data-btn="start"]')
+  console.log('OK: keyboard skip, practice, masked answers and quiz feedback preserve focus')
+
+  await press('[data-btn="record"]')
+  const dialog = page.getByRole('dialog', { name: 'Luyện nói' })
+  await dialog.waitFor()
+  await focused('dialog [data-btn="close"]')
+  await press('dialog [data-btn="line"][data-i="0"]')
+  await focused('dialog [data-btn="line"][data-i="0"][aria-pressed="true"]')
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: () => Promise.reject(new Error('Permission denied')) },
+    })
+    if (!window.MediaRecorder) window.MediaRecorder = class {}
+  })
+  await press('dialog [data-btn="mic"]')
+  await dialog.getByRole('button', { name: 'Thử lại' }).waitFor()
+  await focused('dialog [data-btn="mic"]')
+  await page.keyboard.press('Escape')
+  await focused('[data-btn="record"]')
+  await press('[data-btn="profile"]')
+  await page.getByRole('dialog', { name: /Hồ sơ/ }).waitFor()
+  await press('dialog [data-btn="voiceMode"]')
+  await focused('dialog [data-btn="voiceMode"]')
+  await page.keyboard.press('Escape')
+  await focused('[data-btn="profile"]')
+  console.log('OK: named dialogs, sample change, microphone retry and Escape return focus correctly')
+
+  await press('nav a[href="#map"]')
+  await focused('main')
+  await page.locator('main .tabs').waitFor()
+  assert.match(await page.title(), /Lộ trình/)
+  await press('[data-btn="month"][data-i="1"]')
+  await focused('[data-btn="month"][data-i="1"][aria-pressed="true"]')
+  assert.equal(await page.locator('.tabs [aria-pressed="true"]').count(), 1)
+  await press('[data-btn="month"][data-i="0"]')
+  await press('.picker [href="#day-1"][aria-label^="Ngày 01"]')
+  await page.locator('.hero').waitFor()
+  await focused('main')
+  await press('nav a[href="#bar"]')
+  await press('[data-btn="calendar"][data-i="-1"]')
+  await focused('[data-btn="calendar"][data-i="-1"]')
+  await press('[data-btn="date"]')
+  await focused('[data-btn="date"][aria-pressed="true"]')
+  await press('[data-btn="calendar"][data-i="1"]')
+  await focused('[data-btn="date"][aria-pressed="true"]')
+  await page.locator('[data-btn="date"][aria-current="date"]').waitFor()
+  console.log('OK: routes have descriptive titles, selected lessons and predictable calendar focus')
+}
+
+async function testPlayback(page, host) {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      window.clip = this
+      const task = play.call(this)
+      window.settled = task.catch(() => {})
+      return task
+    }
+    window.spoken = 0
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: { getVoices: () => [], cancel() {}, speak() { window.spoken++ } },
+    })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {} })
+  })
+  await page.goto(host + '/#day-5')
+  await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+  const play = page.locator('[data-btn="sequence"]')
+  await play.press('Enter')
+  await page.waitForFunction(() => !window.clip.paused && window.clip.currentTime > 0.05)
+  await page.locator('[data-btn="profile"]').press('Enter')
+  await page.locator('dialog [data-btn="slow"]').press('Enter')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !window.clip.paused && window.clip.playbackRate === 0.7 && window.clip.currentTime > 0.25)
+  assert.equal(await play.getAttribute('aria-pressed'), 'true')
+  await play.press('Enter')
+  console.log('OK: closing settings after changing speed does not silence the dialogue')
+
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  await page.route('**/voice/82.mp3', async (route) => {
+    await gate
+    await route.fulfill({ status: 503 }).catch(() => {})
+  })
+  await page.goto(host + '/#lookup')
+  const query = page.getByRole('searchbox', { name: 'Tra câu' })
+  await query.waitFor()
+  const count = await page.locator('#lookupCount[role="status"]').elementHandle()
+  await query.fill('tai bei che zhan')
+  const pending = page.waitForRequest('**/voice/82.mp3')
+  await page.locator('[data-btn="audio"][data-i="82"]').press('Enter')
+  await pending
+  await query.fill('ni hao')
+  release()
+  await page.evaluate(() => window.settled)
+  await page.waitForFunction(() => !document.querySelector('[data-sound="82"]') && window.clip.paused)
+  assert.equal(await count.evaluate((node) => node === document.querySelector('#lookupCount')), true)
+  assert.match(await count.textContent(), /câu phù hợp/)
+  assert.equal(await page.evaluate(() => window.spoken), 0)
+  assert.equal(await query.evaluate((input) => document.activeElement === input), true)
+  console.log('OK: filtering retains the live count and cancels a delayed clip from a removed row')
+}
+
+async function testEnlargedText(page, host) {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/state', (route) => route.fulfill({
+    json: route.request().method() === 'GET' ? { s0: 1, s1: 1, s82: 1 } : { ok: true },
+  }))
+  await page.goto(host + '/#day-1')
+  await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
+    return document.fonts.ready
+  })
+  const press = (selector) => page.locator(selector).first().press('Enter')
+  async function checkFocus(selector) {
+    const exposed = await page.evaluate(async (selector) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const active = document.activeElement
+      if (!active.matches(selector)) return false
+      const box = active.getBoundingClientRect(), toast = document.querySelector('#toast')
+      const navTop = document.querySelector('nav').getBoundingClientRect().top
+      const strip = active.closest('.tabs')?.getBoundingClientRect()
+      if (strip && (box.left < strip.left - 1 || box.right > strip.right + 1)) return false
+      if (active.matches('input') && (box.top < 0 || box.bottom > navTop)) return false
+      const top = Math.max(0, box.top), bottom = Math.min(navTop, box.bottom)
+      const notice = toast.getBoundingClientRect()
+      return top < bottom && (!toast.textContent || notice.bottom < bottom || notice.top > top ||
+        notice.left >= box.right || notice.right <= box.left)
+    }, selector)
+    assert.equal(exposed, true, 'The focused control must remain visible: ' + selector)
+  }
+  await press('[data-btn="start"]')
+  await press('[data-btn="stop"]')
+  await checkFocus('[data-btn="start"]')
+  await page.goto(host + '/#talk-1')
+  await press('[data-btn="say"]')
+  await press('[data-btn="nextTurn"]')
+  await checkFocus('.questionBubble .listen')
+  await page.goto(host + '/#map')
+  await page.locator('.tabs button').first().focus()
+  for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    await checkFocus('.tabs button')
+  }
+  await page.goto(host + '/#lookup')
+  await page.locator('.travelTitle a').press('Tab')
+  await checkFocus('.lookupText')
+  await page.goto(host + '/#book')
+  const audio = '[data-btn="audio"][data-i="82"]'
+  const save = (i) => `#savedList [data-btn="save"][data-i="${i}"]`
+  await press(audio)
+  await press(save(0))
+  await checkFocus(save(1))
+  await press(audio)
+  await press(save(1))
+  await checkFocus(save(82))
+  await press(save(82))
+  await checkFocus('.empty a')
+  console.log('OK: enlarged-text controls stay visible and notebook removal moves focus to an adjacent row')
+}
+
+async function main() {
+  const { host, child } = await startServer()
+  const useWebKit = process.env.TING_BROWSER === 'webkit'
+  let browser
+  try {
+    browser = await (useWebKit ? webkit : chromium).launch(useWebKit ? {} : {
+      executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+      args: ['--no-sandbox'],
+    })
+    for (const width of [1280, 390]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 500, hasTouch: width < 500 })
+      ctx.setDefaultTimeout(6000)
+      try {
+        await ctx.route('**/state', (route) => route.fulfill({ json: route.request().method() === 'POST' ? { ok: true } : {} }))
+        await testKeyboard(await ctx.newPage(), host)
+        await testPlayback(await ctx.newPage(), host)
+        if (width === 390) await testEnlargedText(await ctx.newPage(), host)
+      } finally {
+        await ctx.close()
+      }
+    }
+  } finally {
+    await browser?.close()
+    child.kill()
+  }
+}
+main().catch((err) => { console.error(err); process.exitCode = 1 })
