@@ -114,6 +114,116 @@ async function testListening(browser, host) {
   }
 }
 
+function gate() {
+  let release
+  const until = new Promise((resolve) => { release = resolve })
+  return { release, until }
+}
+
+async function testResilience(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  ctx.setDefaultTimeout(6000)
+  await ctx.addInitScript(() => { localStorage.clear() })
+  try {
+    for (const [boundary, heading, time] of [[300, 'Nghe và nhại', '24:'], [900, 'Luyện đối đáp', '14:'], [1500, 'Tự kiểm tra', '04:'], [1800, 'Đã đủ 30 phút', '00:']]) {
+      const page = await ctx.newPage()
+      await page.addInitScript(() => {
+        const now = Date.now.bind(Date)
+        window.clockOffset = 0
+        Date.now = () => now() + window.clockOffset
+      })
+      await page.route('**/state', (route) => route.fulfill({ json: { resume: 1, e1: boundary - 25 } }))
+      await page.goto(host + '/#day-1')
+      await page.getByText('Đã đồng bộ với tài khoản').waitFor({ timeout: 5000 })
+      await page.locator('[data-btn="start"]').click()
+      await page.getByRole('button', { name: 'Nghe mẫu', exact: true }).click()
+      const playing = page.locator('.sheet [data-btn="sequence"]')
+      await playing.click()
+      await page.evaluate(() => { window.clockOffset += 26000 })
+      await page.waitForFunction((time) => document.querySelector('#time')?.textContent.startsWith(time), time, { timeout: 2500 })
+        .catch(async (err) => { throw Error('Timer did not advance at ' + boundary + ' s: ' + await page.locator('#time').textContent(), { cause: err }) })
+      assert.equal(await playing.getAttribute('aria-pressed'), 'true', 'The stage transition must not stop the current audio')
+      await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 10000 })
+      if (boundary === 900) assert.equal(await page.getByRole('button', { name: 'Đóng vai' }).getAttribute('aria-pressed'), 'true')
+      if (boundary === 1500) assert.equal(await page.getByRole('button', { name: 'Kiểm tra', exact: true }).getAttribute('aria-pressed'), 'true')
+      if (boundary === 1800) assert.equal(await page.locator('[data-btn="pause"]').count(), 0)
+      await page.close()
+    }
+    console.log('OK: audio survives all four timer stage boundaries, including completion')
+
+    const late = await ctx.newPage()
+    const assessment = gate()
+    const today = Math.floor((Date.now() + 25200000) / 86400000)
+    await late.route('**/state', async (route) => {
+      await assessment.until
+      await route.fulfill({ json: Object.fromEntries([1, 2, 3, 4, 5].map((id) => ['d' + id, today])) })
+    })
+    await late.goto(host + '/#home')
+    await late.getByText('NGÀY 01 / 180', { exact: true }).waitFor({ timeout: 4500 })
+    assessment.release()
+    await late.getByText('NGÀY 06 / 180', { exact: true }).waitFor({ timeout: 3000 })
+    assert.equal(await late.locator('.phrases [data-btn="show"]').count(), 4)
+    assert.equal(await late.locator('.grid [data-btn="sequence"]').count(), 0)
+    await late.close()
+    console.log('OK: late progress updates keep assessment answers masked')
+
+    const recorder = await ctx.newPage()
+    const remote = gate()
+    await recorder.addInitScript(() => {
+      window.samplePlayer = null
+      window.Audio = new Proxy(window.Audio, {
+        construct(target, args) {
+          const el = new target(...args)
+          if (!args.length) window.samplePlayer = el
+          return el
+        },
+      })
+    })
+    await recorder.route('**/state', async (route) => {
+      await remote.until
+      await route.fulfill({ json: { s0: 1, r0: (today + 7) * 10 + 3, e1: 800, resume: 1 } })
+    })
+    await recorder.goto(host + '/#day-1')
+    await recorder.locator('main [data-btn="record"]').click()
+    await recorder.locator('dialog #sample').click()
+    await recorder.waitForFunction(() => !window.samplePlayer.paused)
+    await recorder.getByRole('button', { name: 'A', exact: true }).click()
+    assert.equal(await recorder.evaluate(() => window.samplePlayer.paused), true)
+    assert.equal(await recorder.locator('dialog #sample').getAttribute('data-i'), '0')
+    remote.release()
+    await recorder.getByText('Đã đồng bộ với tài khoản').waitFor({ timeout: 4000 })
+    assert.equal(await recorder.locator('main [data-btn="save"][data-i="0"]').getAttribute('aria-pressed'), 'true')
+    await recorder.locator('dialog [data-btn="close"]').click()
+    await recorder.getByRole('button', { name: 'Học tiếp · 16:40' }).waitFor({ timeout: 3000 })
+    await recorder.close()
+    console.log('OK: switching recording samples stops old audio and closing the dialog applies pending progress')
+
+    const queued = await ctx.newPage()
+    const post = gate()
+    let reads = 0
+    await queued.route('**/state', async (route) => {
+      if (route.request().method() === 'POST') {
+        await post.until
+        return route.fulfill({ json: { ok: true } })
+      }
+      reads++
+      return route.fulfill({ json: reads === 1 ? {} : { s0: 1, e1: 200, resume: 1 } })
+    })
+    await queued.goto(host + '/#day-1')
+    await queued.getByText('Đã đồng bộ với tài khoản').waitFor({ timeout: 5000 })
+    const pending = queued.waitForRequest((r) => r.url() === host + '/state' && r.method() === 'POST')
+    await queued.locator('main [data-btn="save"]').first().click()
+    await pending
+    await queued.locator('[data-btn="sync"]').click()
+    post.release()
+    await queued.getByRole('button', { name: 'Học tiếp · 26:40' }).waitFor({ timeout: 3000 })
+    assert.equal(reads, 2)
+    console.log('OK: a refresh queued during a progress write still fetches the latest state')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function main() {
   const port = await nextPort()
   const host = 'http://127.0.0.1:' + port
@@ -217,6 +327,7 @@ async function main() {
     console.log('OK: lookup adds 24 rows without replacing existing results, and resets after a search')
     await ctx.close()
     await testListening(browser, host)
+    await testResilience(browser, host)
   } finally {
     await browser?.close()
     server.kill()

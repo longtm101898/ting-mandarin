@@ -90,9 +90,11 @@ let state = read('ting.state', {}),
 let busy = false,
   connected = false,
   retry = false,
+  retryRefresh = false,
   hydrated = false,
   loading = true,
   progressReady = false,
+  syncViewPending = false,
   syncRenderTimer
 let course,
   core,
@@ -105,6 +107,7 @@ let course,
   running = false,
   since = 0,
   elapsed = 0,
+  shownPhase = -1,
   toastTimer,
   utter
 let sessionDay = read('ting.session', 0),
@@ -135,17 +138,24 @@ function syncText() {
 }
 function refreshAfterSync() {
   clearTimeout(syncRenderTimer)
-  if (loading || practice || modal.open || studying || document.activeElement?.matches('input,select')) return
+  if (!syncViewPending || loading || practice || modal.open || studying || document.activeElement?.matches('input,select')) return
   if (document.querySelector('.playing')) {
     // Wait for the current clip or dialogue; replacing its buttons would stop playback.
     syncRenderTimer = setTimeout(refreshAfterSync, 200)
     return
   }
-  if (view === 'home') {
-    if (!location.hash.startsWith('#day-')) day = resumeDay()
-    elapsed = state['e' + day] || 0
-  }
   render()
+}
+function applySyncedLesson() {
+  const next = location.hash.startsWith('#day-') ? day : resumeDay()
+  if (next !== day) {
+    day = next
+    month = Math.floor((day - 1) / 30)
+    quiz = core.mode(day) === 5
+    hidden = false
+    answers.clear()
+  }
+  elapsed = state['e' + day] || 0
 }
 async function fetchProgress() {
   const controller = new AbortController()
@@ -161,6 +171,7 @@ async function fetchProgress() {
 async function sync(refresh = false) {
   if (busy) {
     retry = true
+    retryRefresh ||= refresh
     return
   }
   busy = true
@@ -177,6 +188,11 @@ async function sync(refresh = false) {
       if (changed) {
         write('ting.state', state)
         if (core) dates()
+        syncViewPending = true
+        // Keep toggle intent correct even while a dialog or active search defers the redraw.
+        main.querySelectorAll('[data-btn="save"]').forEach((button) => {
+          paintBookmark(button, !!state['s' + button.dataset.i])
+        })
         refreshAfterSync()
       }
     }
@@ -201,8 +217,10 @@ async function sync(refresh = false) {
     busy = false
     document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
     if (retry) {
+      const refreshQueued = retryRefresh
       retry = false
-      sync()
+      retryRefresh = false
+      sync(refreshQueued)
     }
   }
 }
@@ -303,6 +321,11 @@ const bookmarkLabel = (kept) => kept ? 'Bỏ lưu' : 'Lưu vào sổ tay'
 function bookmarkButton(id) {
   const kept = !!state['s' + id]
   return `<button class="save${kept ? ' saved' : ''}" data-btn="save" data-i="${id}" aria-label="${bookmarkLabel(kept)}" aria-pressed="${kept}">${icon('book')}</button>`
+}
+function paintBookmark(button, kept) {
+  button.classList.toggle('saved', kept)
+  button.setAttribute('aria-label', bookmarkLabel(kept))
+  button.setAttribute('aria-pressed', String(kept))
 }
 function lineControls(id, allowMic = false) {
   return `<div class="miniActions"><button class="listen" data-btn="audio" data-i="${id}" aria-label="Nghe mẫu">${icon('sound')}</button>
@@ -679,18 +702,13 @@ function dueBanner() {
     ? `<div class="card recall"><h3>${n} câu đến lúc ôn</h3><p class="small sub">Nghe lại các câu đã lưu trong sổ tay.</p><button class="outline" data-btn="due">Ôn ngay</button></div>`
     : ''
 }
-function toggleBookmark(id) {
-  const kept = !state['s' + id]
-  save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
+function toggleBookmark(id, kept) {
+  if (kept !== !!state['s' + id]) save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
   if (view === 'book') {
     // Here the saved phrases determine the list itself, not just button styling.
     render()
   } else {
-    main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => {
-      button.classList.toggle('saved', kept)
-      button.setAttribute('aria-label', bookmarkLabel(kept))
-      button.setAttribute('aria-pressed', String(kept))
-    })
+    main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => paintBookmark(button, kept))
     const sidebar = view === 'home' && !practice ? $('.grid > aside') : null
     if (sidebar) {
       const banner = sidebar.querySelector('.recall')
@@ -778,9 +796,19 @@ main.addEventListener('input', (e) => {
     $('#savedList').innerHTML = bookList()
   }
 })
-function render() {
+function render({ keepMode = false } = {}) {
   clearTimeout(syncRenderTimer)
+  if (syncViewPending && !practice && !studying && !modal.open) {
+    if (view === 'home') applySyncedLesson()
+    syncViewPending = false
+  }
   stop()
+  const phase = practice ? core.phase(elapsed) : -1
+  if (!keepMode && shownPhase !== -1 && phase !== shownPhase && drill !== 'test') {
+    if (phase === 2) setMode(1)
+    if (phase === 3) setMode(2)
+  }
+  shownPhase = phase
   header()
   main.innerHTML =
     (view === 'talk'
@@ -926,6 +954,7 @@ function playMine() {
 modal.addEventListener('close', () => {
   endRecording(true)
   stop()
+  refreshAfterSync()
 })
 async function recordNow() {
   endRecording(true)
@@ -1132,7 +1161,7 @@ document.addEventListener('click', (event) => {
       break
     case 'mode':
       setMode(i)
-      render()
+      render({ keepMode: true })
       break
     case 'swap':
       role = 1 - role
@@ -1169,6 +1198,7 @@ document.addEventListener('click', (event) => {
       break
     case 'line':
       endRecording(true)
+      stop()
       sample = i
       recordDialog()
       break
@@ -1177,7 +1207,7 @@ document.addEventListener('click', (event) => {
       render()
       break
     case 'save':
-      toggleBookmark(i)
+      toggleBookmark(i, btn.getAttribute('aria-pressed') !== 'true')
       break
     case 'hide':
       hidden = !hidden
@@ -1216,6 +1246,7 @@ document.addEventListener('click', (event) => {
       profile()
       break
     case 'pause':
+      if (elapsed === 1800) break
       if (running) pause()
       else {
         running = true
@@ -1274,18 +1305,18 @@ document.addEventListener('click', (event) => {
   }
 })
 function tick() {
-  if (!running) return
-  const before = core.phase(elapsed),
-    newVal = Math.min(1800, Math.floor((Date.now() - since) / 1000))
-  if (newVal <= elapsed) return
-  elapsed = newVal
-  if (elapsed - storedElapsed >= 15 || elapsed === 1800) checkpoint()
-  if (elapsed === 1800) running = false
-  if (before !== core.phase(elapsed)) {
-    if (drill !== 'test' && core.phase(elapsed) === 2) setMode(1)
-    if (drill !== 'test' && core.phase(elapsed) === 3) setMode(2)
+  if (!practice) return
+  const before = elapsed
+  if (running) {
+    elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
+    if (elapsed !== before && (elapsed - storedElapsed >= 15 || elapsed === 1800)) checkpoint()
+    if (elapsed === 1800) running = false
+  }
+  const phase = core.phase(elapsed)
+  // The timer keeps going, but the next stage can wait until the clip or recording ends.
+  if (phase !== shownPhase && !modal.open && !document.querySelector('.playing')) {
     render()
-  } else if ($('#time')) {
+  } else if (before !== elapsed && $('#time')) {
     $('#time').textContent = clock()
     $('.timerline div').style.width = elapsed / 18 + '%'
   }
@@ -1329,6 +1360,9 @@ async function init() {
     }
   })
   window.addEventListener('online', () => sync(true))
+  main.addEventListener('focusout', (event) => {
+    if (event.target.matches('input,select')) setTimeout(refreshAfterSync, 0)
+  })
   setInterval(() => {
     if (!document.hidden && !busy && !connected && Object.keys(pending).length) sync(true)
   }, 30000)
