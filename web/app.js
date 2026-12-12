@@ -1,5 +1,5 @@
-import { play, stop } from './player.js'
-import { draw } from './scene-art.js'
+import { play, setSlow, slow, speak, stop } from './player.js?v=__TING_RELEASE__'
+import { draw } from './scene-art.js?v=__TING_RELEASE__'
 const $ = (s) => document.querySelector(s),
   main = $('main'),
   modal = $('dialog')
@@ -66,6 +66,7 @@ const notes = [
   'Không nhìn phiên âm, nói lại cả hai vai.',
 ]
 const pad = (n) => String(n).padStart(2, '0')
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 function dayNum() {
   return Math.floor((Date.now() + 25200000) / 86400000)
 }
@@ -81,7 +82,10 @@ const read = (k, f) => {
 const write = (k, v) => {
   try {
     localStorage.setItem(k, JSON.stringify(v))
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 const cloudflare = document.documentElement.hasAttribute('data-cloudflare')
 const localOnly = document.documentElement.dataset.cloudflare === 'local'
@@ -91,11 +95,13 @@ if (cloudflare && !localOnly && new URLSearchParams(location.search).get('sync')
   history.replaceState(null, '', location.pathname + location.hash)
 }
 let useDevice = read('ting.deviceVoice', false)
-let state = read('ting.state', {}),
-  pending = read('ting.pending', {}),
-  slow = read('ting.slow', false)
+let pending = read('ting.pending', {}),
+  state = { ...read('ting.state', {}), ...pending },
+  timerBases = read('ting.timerBases', {})
+setSlow(read('ting.slow', false))
 let busy = false,
   connected = false,
+  savedOnDevice = true,
   retry = false,
   retryRefresh = false,
   hydrated = false,
@@ -114,9 +120,9 @@ let course,
   running = false,
   since = 0,
   elapsed = 0,
+  sessionCompletedOn = 0,
   shownPhase = -1,
-  toastTimer,
-  utter
+  toastTimer
 let sessionDay = read('ting.session', 0),
   answers = new Set(),
   quiz = false
@@ -125,30 +131,77 @@ function toast(msg) {
   $('#toast').textContent = msg
   toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2700)
 }
-function dates() {
-  for (let d = 1; d <= 180; d++) core.mark(d, state['d' + d] || 0)
+function progressToast(success) {
+  if (savedOnDevice || (connected && !busy)) toast(success)
+  else toast(needsLogin ? 'Chưa lưu trên thiết bị. Đừng đóng trang.' : 'Chưa lưu trên thiết bị. Đang thử đồng bộ.')
 }
-function save(changes) {
-  // A second guest tab may have saved other lessons since this page was opened.
+function dates(previous) {
+  for (let d = 1; d <= 180; d++) {
+    const key = 'd' + d, stamp = state[key] || 0
+    if (!previous || (previous[key] || 0) !== stamp) core.mark(d, stamp)
+  }
+}
+const memoryOnlyProgress = new Map()
+function writePending(changes) {
+  const saved = write('ting.pending', pending)
+  const savedBases = write('ting.timerBases', timerBases)
+  savedOnDevice = saved && savedBases
+  if (savedOnDevice) memoryOnlyProgress.clear()
+  else {
+    for (const key of memoryOnlyProgress.keys()) if (!hasOwn(pending, key)) memoryOnlyProgress.delete(key)
+    for (const key in changes || {}) memoryOnlyProgress.set(key, [pending[key], timerBases[key]])
+  }
+}
+function mergeGuestProgress() {
+  const previous = state
+  pending = read('ting.pending', pending)
+  timerBases = read('ting.timerBases', timerBases)
+  // Preserve only this tab's unsaved edits when merging changes from other tabs.
+  for (const [key, [value, basis]] of memoryOnlyProgress) {
+    pending[key] = value
+    if (basis === undefined) delete timerBases[key]
+    else timerBases[key] = basis
+  }
+  state = { ...read('ting.state', state), ...pending }
+  dates(previous)
+}
+function save(changes, completionAtStart = null) {
   if (needsLogin) {
-    state = read('ting.state', state)
-    pending = read('ting.pending', pending)
+    mergeGuestProgress()
+    if (completionAtStart !== null) {
+      for (const key in changes) {
+        const lesson = /^e([1-9]\d{0,2})$/.exec(key)?.[1]
+        if (lesson) {
+          if ((state['d' + lesson] || 0) !== completionAtStart) {
+            delete changes[key]
+            if (changes.resume === Number(lesson)) delete changes.resume
+          } else changes[key] = Math.max(changes[key], state[key] || 0)
+        }
+        if (/^t\d{5}$/.test(key)) changes[key] = Math.max(changes[key], state[key] || 0)
+      }
+    }
   }
   Object.assign(state, changes)
   Object.assign(pending, changes)
   write('ting.state', state)
-  write('ting.pending', pending)
-  dates()
+  for (const [key, stamp] of Object.entries(changes)) {
+    if (/^d\d+$/.test(key)) core.mark(Number(key.slice(1)), stamp)
+    if (/^e\d+$/.test(key)) {
+      if (completionAtStart === null) delete timerBases[key]
+      else timerBases[key] = completionAtStart
+    }
+  }
+  writePending(changes)
   sync()
 }
 function syncText() {
-  if (localOnly) return 'Đang lưu trên thiết bị'
-  if (needsLogin) return 'Đã lưu trên thiết bị · Đăng nhập để đồng bộ'
-  return busy
-    ? 'Đang đồng bộ…'
-    : connected
-      ? 'Đã đồng bộ với tài khoản'
-      : 'Đang lưu trên thiết bị · Thử đồng bộ lại'
+  if (busy) return 'Đang đồng bộ…'
+  if (connected) return 'Đã đồng bộ với tài khoản'
+  if (localOnly) return savedOnDevice ? 'Đang lưu trên thiết bị' : 'Chưa lưu được tiến độ trên thiết bị'
+  if (needsLogin) return savedOnDevice
+    ? 'Đã lưu trên thiết bị · Đăng nhập để đồng bộ'
+    : 'Chưa lưu được tiến độ · Đăng nhập để đồng bộ'
+  return savedOnDevice ? 'Đang lưu trên thiết bị · Thử đồng bộ lại' : 'Chưa lưu được tiến độ · Thử đồng bộ lại'
 }
 function refreshAfterSync() {
   clearTimeout(syncRenderTimer)
@@ -172,26 +225,62 @@ function applySyncedLesson() {
   elapsed = state['e' + day] || 0
 }
 async function requestProgress(options) {
-  const response = await fetch('/state', { ...options, redirect: 'manual' })
-  if (cloudflare && (response.type === 'opaqueredirect' || [401, 403].includes(response.status))) {
-    needsLogin = true
-    hydrated = false
-    write('ting.sync', false)
-  }
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw Error()
-  return response.json()
-}
-async function fetchProgress() {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 9000)
   try {
-    return await requestProgress({ cache: 'no-store', signal: controller.signal })
+    const response = await fetch('/state', { ...options, signal: controller.signal, redirect: 'manual' })
+    if (cloudflare && (response.type === 'opaqueredirect' || [401, 403].includes(response.status))) {
+      needsLogin = true
+      hydrated = false
+      write('ting.sync', false)
+    }
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw Error()
+    return await response.json()
   } finally {
     clearTimeout(timeout)
   }
 }
+function fetchProgress() {
+  return requestProgress({ cache: 'no-store' })
+}
+function reconcileQueuedProgress(remote) {
+  let dirty = false
+  for (const key in pending) {
+    if (/^t\d{5}$/.test(key) && pending[key] < remote[key]) {
+      // Totals are cumulative, so an older offline snapshot must not reduce them.
+      delete pending[key]
+      dirty = true
+      continue
+    }
+    const lesson = /^e([1-9]\d{0,2})$/.exec(key)?.[1]
+    if (!lesson) continue
+    const completion = 'd' + lesson
+    // A completion or undo is an explicit action, not a competing timer checkpoint.
+    if (hasOwn(pending, completion)) continue
+    const wasComplete = state[completion] || 0, isComplete = remote[completion] || 0
+    const finishedElsewhere = !wasComplete && isComplete && !remote[key]
+    if (finishedElsewhere && pending.resume === Number(lesson)) delete pending.resume
+    if (finishedElsewhere || (wasComplete === isComplete && pending[key] < remote[key])) {
+      delete pending[key]
+      delete timerBases[key]
+      dirty = true
+    }
+  }
+  if (dirty) writePending()
+}
+function nextProgressBatch() {
+  const entries = Object.entries(pending)
+  if (entries.length <= 500) return Object.fromEntries(entries)
+  // At most 180 completion/timer pairs can exist. Keep those together even when
+  // a long offline session needs several requests to drain its queue.
+  const paired = ([key]) => /^[de]\d+$/.test(key) && pending['d' + key.slice(1)] > 0 && hasOwn(pending, 'e' + key.slice(1))
+  return Object.fromEntries([...entries.filter(paired), ...entries.filter((entry) => !paired(entry))].slice(0, 500))
+}
 async function sync(refresh = false) {
-  if (needsLogin) return
+  if (needsLogin) {
+    document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
+    return
+  }
   if (busy) {
     retry = true
     retryRefresh ||= refresh
@@ -203,6 +292,8 @@ async function sync(refresh = false) {
     if (refresh || !hydrated) {
       const remote = await fetchProgress()
       if (cloudflare) write('ting.sync', true)
+      reconcileQueuedProgress(remote)
+      const previous = state
       const merged = { ...remote, ...pending }
       const changed =
         Object.keys(state).length !== Object.keys(merged).length ||
@@ -211,7 +302,7 @@ async function sync(refresh = false) {
       hydrated = true
       if (changed) {
         write('ting.state', state)
-        if (core) dates()
+        if (core) dates(previous)
         syncViewPending = true
         // Keep toggle intent correct even while a dialog or active search defers the redraw.
         main.querySelectorAll('[data-btn="save"]').forEach((button) => {
@@ -220,18 +311,21 @@ async function sync(refresh = false) {
         refreshAfterSync()
       }
     }
-    const batch = Object.fromEntries(Object.entries(pending).slice(0, 500))
+    const batch = nextProgressBatch()
     if (Object.keys(batch).length) {
-      const result = await requestProgress({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Ting': '1' },
-        body: JSON.stringify(batch),
-        keepalive: true,
-        signal: AbortSignal.timeout?.(9000),
-      })
-      if (!result.ok) throw Error()
-      for (const k in batch) if (pending[k] === batch[k]) delete pending[k]
-      write('ting.pending', pending)
+      const bases = Object.fromEntries(Object.keys(batch).filter((key) => hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
+      const headers = { 'Content-Type': 'application/json', 'X-Ting': '1' }
+      if (Object.keys(bases).length) headers['X-Ting-Timer-Bases'] = JSON.stringify(bases)
+      const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: true })
+      if (!response?.ok) throw Error()
+      for (const k in batch) {
+        if (pending[k] === batch[k] && timerBases[k] === bases[k]) {
+          delete pending[k]
+          delete timerBases[k]
+        }
+      }
+      writePending()
+      if (response?.refresh) retry = retryRefresh = true
       if (Object.keys(pending).length) retry = true
     }
     connected = true
@@ -307,25 +401,25 @@ function phraseLink(i) {
   return `<a class="link" href="#talk-${s + 1}">${situations[s].title}</a>`
 }
 function lookupMatches() {
-  const query = fold(term)
+  const query = phraseQuery(term)
   return lines
     .map((_, i) => i)
     .filter(
       (i) =>
         (i < 240 || i >= 244) &&
         (!topicFilter || forTopic(i, +topicFilter - 1)) &&
-        (!query ||
-          fold(lines[i][1] + lines[i][2]).includes(query) ||
-          (i < 240 && fold(course[Math.floor(i / 8)].title).includes(query))),
+        (matchesPhrase(i, query) ||
+          (i < 240 && !query.hanzi && query.roman && topicSearchIndex()[Math.floor(i / 8)].includes(query.roman))),
     )
 }
 function lookupRows(ids) {
   return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
 }
-const lookupCount = (count) => count ? `${Math.min(count, lookupLimit)}/${count} câu phù hợp` : 'Không tìm thấy. Thử “tàu”, “cà phê” hoặc “duoshao”.'
+const lookupCount = (count) => count ? `${Math.min(count, lookupLimit)}/${count} câu phù hợp` : 'Không tìm thấy. Thử “tàu”, “ni3 hao3” hoặc “車站”.'
 function quickLookup() {
   const ids = lookupMatches()
-  return `<p class="muted sub" id="lookupCount" role="status">${lookupCount(ids.length)}</p><div id="lookupRows">${lookupRows(ids.slice(0, lookupLimit))}</div>${ids.length > lookupLimit ? '<button class="outline full sub" data-btn="moreLines">Xem thêm</button>' : ''}`
+  return `<div class="spread"><p class="small sub" id="lookupCount" role="status">${lookupCount(ids.length)}</p>${ids.length ? speedButton() : ''}</div>
+ <div id="lookupRows">${lookupRows(ids.slice(0, lookupLimit))}</div>${ids.length > lookupLimit ? '<button class="outline full sub" data-btn="moreLines">Xem thêm</button>' : ''}`
 }
 function travelHome() {
   const n = situations.filter((s, i) => state['c' + i]).length
@@ -334,7 +428,7 @@ function travelHome() {
  ${
    search
      ? `<section class="card lookup"><h2>Tra nhanh ${lines.length - 4} câu</h2><div class="fields">
- <input type="search" class="lookupText" aria-label="Tra câu" placeholder="Tiếng Việt hoặc Pinyin không dấu">
+ <input type="search" class="lookupText" aria-label="Tra câu" placeholder="Tiếng Việt, Pinyin hoặc chữ Hán">
  <select aria-label="Chọn chủ đề" id="topicFilter"><option value="">Mọi chủ đề</option>${course.map((t, i) => `<option value="${i + 1}" ${+topicFilter === i + 1 ? 'selected' : ''}>${t.title}</option>`).join('')}</select></div>
  <div id="found">${quickLookup()}</div></section>`
      : `<div class="spread journeyIntro"><p>Nghe người đối diện, tự trả lời rồi so với câu mẫu.</p><b>${n}/${situations.length} tình huống</b></div>
@@ -356,6 +450,10 @@ function lineControls(id, allowMic = false) {
  ${allowMic ? `<button class="listen" data-btn="sample" data-i="${id}" aria-label="Ghi âm câu của bạn">${icon('mic')}</button>` : ''}
  ${bookmarkButton(id)}</div>`
 }
+const speedLabel = () => slow ? 'Chậm · 0,7×' : 'Thường · 1×'
+function speedButton(style = 'speed') {
+  return `<button class="${style}" data-btn="slow">${style === 'speed' ? icon('clock') : ''}<span>${speedLabel()}</span></button>`
+}
 function sequenceControl(ids, label = 'Nghe liền mạch') {
   return `<button class="sequence" data-btn="sequence" data-list="${ids.join(',')}">${icon('play')}${label}</button>`
 }
@@ -364,7 +462,7 @@ function speakView() {
   const s = situations[scene],
     step = walk.length,
     done = step === s.turns.length
-  const back = `<div class="spread sceneLinks"><a href="#talk">${icon('list')}Tình huống</a><button class="speed" data-btn="slow">${icon('clock')}${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div>`
+  const back = `<div class="spread sceneLinks"><a href="#talk">${icon('list')}Tình huống</a>${speedButton()}</div>`
   const title = `<div class="sceneHeading color-${scene % 4}"><div class="spot">${draw(s.art)}</div><div><small>${s.where}</small><h2>${s.title}</h2></div></div>`
   if (done) {
     return `<div class="content">${back}<div class="card conversation">${title}
@@ -409,11 +507,10 @@ function playSequence(ids, button) {
     single &&
     window.speechSynthesis?.getVoices().some((v) => /^(zh[-_](TW|CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
   ) {
-    stop()
-    speaker(cue(ids[0])[0], button, true)
+    speaker(ids[0], button, true)
     return
   }
-  play(ids, button, { speed: slow ? 0.7 : 1, gap: slow ? 1800 : 950, fail: (id) => speaker(cue(id)[0], button) })
+  play(ids, button, { fail: (id) => speaker(id, button) })
 }
 main.addEventListener('input', (e) => {
   if (e.target.matches('.lookupText')) term = e.target.value
@@ -430,16 +527,16 @@ function sentence(i) {
   return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
  <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}">${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
-function speaker(text, button, preferClip = false) {
-  const back = lines.findIndex((a) => a[0] === text)
+function speaker(id, button, preferClip = false) {
+  const text = cue(id)[0]
   if (recorder?.state === 'recording') return
   mine?.pause()
   function fallback() {
-    if (preferClip && back >= 0 && button.isConnected) {
-      play([back], button, { speed: slow ? 0.7 : 1, fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
+    if (!button.isConnected) return
+    if (preferClip) {
+      play([id], button, { fail: () => toast('Không tải được âm thanh. Thử lại sau.') })
       return
     }
-    if (!button.isConnected) return
     if (modal.open && $('#recordArea')) {
       $('#external').hidden = false
       return
@@ -450,45 +547,12 @@ function speaker(text, button, preferClip = false) {
     )
   }
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return fallback()
-  speechSynthesis.cancel()
-  document.querySelectorAll('.playing').forEach((b) => b.classList.remove('playing'))
   const voices = speechSynthesis.getVoices()
   const voice =
     voices.find((v) => /^zh[-_]TW/i.test(v.lang)) ||
     voices.find((v) => /^(zh[-_](CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
   if (voices.length && !voice) return fallback()
-  const u = (utter = new SpeechSynthesisUtterance(text))
-  u.lang = voice?.lang || 'zh-CN'
-  if (voice) u.voice = voice
-  u.rate = slow ? 0.64 : 0.91
-  button.classList.add('playing')
-  u.onend = () => button.classList.remove('playing')
-  u.onerror = (e) => {
-    button.classList.remove('playing')
-    if (u === utter && !['interrupted', 'canceled'].includes(e.error)) fallback()
-  }
-  let started = false
-  u.onstart = () => (started = true)
-  const fail = u.onerror
-  u.onerror = (e) => {
-    started = true
-    fail(e)
-  }
-  try {
-    speechSynthesis.speak(u)
-  } catch {
-    started = true
-    button.classList.remove('playing')
-    fallback()
-  }
-  setTimeout(() => {
-    if (!started && utter === u && button.isConnected) {
-      utter = null
-      speechSynthesis.cancel()
-      button.classList.remove('playing')
-      fallback()
-    }
-  }, 4500)
+  speak(text, button, voice, fallback)
 }
 function stats() {
   const today = dayNum(),
@@ -582,7 +646,7 @@ function toolsBar() {
     i,
     i + 1,
   ])
-  return `<div class="training spread">${!quiz && (!practice || drill === 'dialogue') ? sequenceControl(ids, 'Nghe cả đoạn') : ''}<button class="speed" data-btn="slow">${icon('clock')}${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button><button class="link" data-btn="record">${icon('mic')}Luyện nói</button></div>`
+  return `<div class="training spread">${!quiz && (!practice || drill === 'dialogue') ? sequenceControl(ids, 'Nghe cả đoạn') : ''}${speedButton()}<button class="link" data-btn="record">${icon('mic')}Luyện nói</button></div>`
 }
 function training() {
   const ph = core.phase(elapsed),
@@ -728,11 +792,24 @@ function dueBanner() {
 }
 function toggleBookmark(id, kept) {
   if (kept !== !!state['s' + id]) save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
+  main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => paintBookmark(button, kept))
   if (view === 'book') {
-    // Here the saved phrases determine the list itself, not just button styling.
-    render()
+    const playing = $('#savedList .listen.playing')
+    if (playing) {
+      // Leave the audio button and focused search mounted, even if the clip is still loading.
+      const total = saved().length, due = dueIds().length
+      $('#bookReview').innerHTML = total ? bookReviewHead(due) : ''
+      $('[data-btn="filter"]').textContent = bookFilterLabel(total, due)
+      if (!kept && Number(playing.dataset.i) !== id) {
+        $(`#savedList [data-sound="${id}"]`)?.closest('.savedRow')?.remove()
+      }
+    }
+    // Only the playing row itself needs to wait until the clip finishes.
+    if (!playing || Number(playing.dataset.i) === id) {
+      syncViewPending = true
+      refreshAfterSync()
+    }
   } else {
-    main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => paintBookmark(button, kept))
     const sidebar = view === 'home' && !practice ? $('.grid > aside') : null
     if (sidebar) {
       const banner = sidebar.querySelector('.recall')
@@ -740,7 +817,7 @@ function toggleBookmark(id, kept) {
       else sidebar.querySelector('.timeline')?.insertAdjacentHTML('beforebegin', dueBanner())
     }
   }
-  toast(kept ? 'Đã lưu vào sổ tay' : 'Đã bỏ lưu')
+  progressToast(kept ? 'Đã lưu vào sổ tay' : 'Đã bỏ lưu')
 }
 function startDeck(only) {
   missedDeck = only === 'wrong'
@@ -777,7 +854,7 @@ function flashView() {
   return `<section class="card flash"><div class="spread"><b>Câu ${deckSize - deck.length + 1}/${deckSize}</b><button class="link" data-btn="enddeck">Kết thúc</button></div>
  <div class="progress"><div style="width:${((deckSize - deck.length) * 100) / deckSize}%"></div></div>
  <button class="listen" aria-label="Nghe câu đã lưu" data-btn="audio" data-i="${item}">${icon('sound')}</button>
- <button class="small" data-btn="slow">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button>
+ ${speedButton('small')}
  ${flipped ? `<h2>${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">Xem đáp án</button>`}</section>`
 }
 const fold = (str) =>
@@ -787,10 +864,34 @@ const fold = (str) =>
     .toLowerCase()
     .replaceAll('đ', 'd')
     .replace(/[^a-z0-9]/g, '')
+// Common Traditional characters found on travel signs. The lesson text and
+// pronunciation stay unchanged; these aliases are only for matching queries.
+const signAliases = {
+  臺: '台', 灣: '湾', 車: '车', 運: '运', 機: '机', 場: '场', 廁: '厕', 門: '门', 號: '号', 線: '线',
+  請: '请', 問: '问', 樓: '楼', 轉: '转', 電: '电', 張: '张', 間: '间', 飛: '飞', 櫃: '柜', 買: '买',
+  換: '换', 邊: '边', 進: '进', 衛: '卫', 檯: '台', 營: '营', 業: '业', 醫: '医', 藥: '药',
+  錢: '钱', 飯: '饭', 館: '馆', 銀: '银', 鐵: '铁', 鐘: '钟', 傘: '伞', 嗎: '吗', 裡: '里', 裏: '里',
+  遊: '游', 幾: '几', 點: '点', 開: '开', 紅: '红', 麼: '么', 時: '时', 結: '结', 帳: '账', 謝: '谢',
+}
+const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
+let phraseIndex, topicIndex
+const topicSearchIndex = () => (topicIndex ??= course.map(({ title }) => fold(title)))
+function phraseQuery(text) {
+  const roman = fold(text)
+  const pinyin = roman.replace(/([a-z])[1-5](?=[a-z]|$)/g, '$1').replace(/([ln])v/g, '$1u')
+  return { empty: !text.trim(), roman, pinyin, hanzi: foldHanzi(text) }
+}
+function matchesPhrase(id, query) {
+  if (query.empty) return true
+  if (!query.hanzi && !query.roman) return false
+  phraseIndex ??= lines.map(([zh, py, vi]) => ({ hanzi: foldHanzi(zh), pinyin: fold(py), vietnamese: fold(vi) }))
+  const row = phraseIndex[id]
+  return (!query.hanzi || row.hanzi.includes(query.hanzi)) &&
+    (!query.roman || (query.pinyin && row.pinyin.includes(query.pinyin)) || row.vietnamese.includes(query.roman))
+}
 function bookList() {
-  const ids = (onlyDue ? dueIds() : saved()).filter((i) =>
-    fold(lines[i].slice(1).join(' ')).includes(fold(bookFilter)),
-  )
+  const query = phraseQuery(bookFilter)
+  const ids = (onlyDue ? dueIds() : saved()).filter((i) => matchesPhrase(i, query))
   return ids.length
     ? ids
         .map(
@@ -800,6 +901,12 @@ function bookList() {
         .join('')
     : '<p class="sub">Không có câu nào phù hợp.</p>'
 }
+function bookReviewHead(n) {
+  return `<div class="reviewhead"><div><h2>${n ? 'Có ' + n + ' câu đến lúc ôn' : 'Đã ôn xong hôm nay'}</h2><p>Ôn tối đa 10 câu mỗi lượt.</p></div><button class="primary" data-btn="${n ? 'due' : 'allcards'}">${icon('play')}${n ? 'Ôn ngay' : 'Ôn tự do'}</button></div>`
+}
+function bookFilterLabel(total, n) {
+  return `${onlyDue ? 'Đến lúc ôn (' + n + ')' : 'Tất cả (' + total + ')'} · Đổi bộ lọc`
+}
 function bookView() {
   const ids = saved(),
     n = dueIds().length
@@ -808,9 +915,9 @@ function bookView() {
   return `<section class="content"><div class="spread"><h1 class="routeTitle">Sổ tay</h1>${ids.length ? toggle() : ''}</div>${mistakeBanner()}
  ${
    ids.length
-     ? `<div class="reviewhead"><div><h2>${n ? 'Có ' + n + ' câu đến lúc ôn' : 'Đã ôn xong hôm nay'}</h2><p>Ôn tối đa 10 câu mỗi lượt.</p></div><button class="primary" data-btn="${n ? 'due' : 'allcards'}">${icon('play')}${n ? 'Ôn ngay' : 'Ôn tự do'}</button></div>
- <input class="search" type="search" aria-label="Tìm trong sổ tay" placeholder="Tìm bằng Pinyin hoặc tiếng Việt">
- <div class="spread sub"><button class="small" data-btn="filter">${onlyDue ? 'Đến lúc ôn (' + n + ')' : 'Tất cả (' + ids.length + ')'} · Đổi bộ lọc</button><button class="link" data-btn="slow">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div><div class="card" id="savedList">${bookList()}</div>`
+     ? `<div id="bookReview">${bookReviewHead(n)}</div>
+ <input class="search" type="search" aria-label="Tìm trong sổ tay" placeholder="Tiếng Việt, Pinyin hoặc chữ Hán">
+ <div class="spread sub"><button class="small" data-btn="filter">${bookFilterLabel(ids.length, n)}</button>${speedButton('link')}</div><div class="card" id="savedList">${bookList()}</div>`
      : `<div class="card empty">${icon('book')}<h2>Lưu câu bạn muốn ôn</h2><p class="muted">Chạm biểu tượng đánh dấu bên cạnh một câu hội thoại để ôn bằng thẻ nghe.</p><a class="primary" href="#home">Mở bài học</a></div>`
  }</section>`
 }
@@ -850,10 +957,18 @@ function render({ keepMode = false } = {}) {
 function checkpoint() {
   const key = 't' + dayNum(),
     inc = Math.max(0, elapsed - storedElapsed)
+  const completedOn = state['d' + day] || 0
+  const synced = state['e' + day] || 0
+  if (completedOn === sessionCompletedOn && synced > elapsed) {
+    // Adopt the later checkpoint without counting another device's seconds as local time.
+    elapsed = synced
+    since = Date.now() - elapsed * 1000
+  }
   storedElapsed = elapsed
-  const delta = { ['e' + day]: elapsed, resume: day }
+  // An older timer should not reopen a first completion already observed from another tab.
+  const delta = !sessionCompletedOn && completedOn && !synced ? {} : { ['e' + day]: elapsed, resume: day }
   if (inc) delta[key] = Math.min(86400, (state[key] || 0) + inc)
-  save(delta)
+  if (Object.keys(delta).length) save(delta, sessionCompletedOn)
 }
 function pause() {
   if (!practice) return
@@ -948,7 +1063,7 @@ function recordDialog() {
     'Luyện nói',
     `<div id="recordArea"><div class="switch" ${recordOnly ? 'style="display:none"' : ''}>${ids.map((id, k) => `<button data-btn="line" data-i="${id}" aria-pressed="${id === sample}">${k % 2 ? 'B' : 'A'}${ids.length > 2 ? Math.floor(k / 2) + 1 : ''}</button>`).join('')}</div>
  <div class="py">${py}</div><div class="meaning">${vi}</div>
- <button data-btn="audio" data-i="${sample}" class="outline full sub" id="sample">${icon('sound')}Nghe mẫu</button>
+ <div class="spread sub sampleControls"><button data-btn="audio" data-i="${sample}" class="outline" id="sample">${icon('sound')}Nghe mẫu</button>${speedButton('link')}</div>
  <div hidden id="external"><a href="https://translate.google.com/?sl=zh-CN&tl=vi&text=${encodeURIComponent(zh)}&op=translate" class="link" target="_blank" rel="noopener">Nghe qua Google Dịch</a></div>
  <div id="micControls"><button class="primary full" data-btn="mic">${icon('mic')}Bắt đầu ghi âm</button></div>
  <div id="micNote" role="status" class="muted sub">Ghi tối đa 15 giây. Nghe lại và so với mẫu. Âm thanh chỉ nằm trên thiết bị và sẽ bị xóa khi đổi câu hoặc đóng cửa sổ.</div></div>`,
@@ -984,13 +1099,23 @@ async function recordNow() {
   endRecording(true)
   const version = micVersion
   const note = $('#micNote'),
-    bar = $('#micControls')
+    bar = $('#micControls'),
+    sampleButton = $('#sample')
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     note.textContent = 'Trình duyệt này chưa hỗ trợ ghi âm. Hãy thử mở trang trong Safari hoặc Chrome.'
     return
   }
   stop()
+  // Do not let sample playback overlap the microphone permission request.
+  sampleButton.disabled = true
   bar.innerHTML = '<b>Đang mở micro…</b>'
+  function fail(message) {
+    if (micVersion !== version || !modal.open) return
+    endRecording(true)
+    sampleButton.disabled = false
+    note.textContent = message
+    bar.innerHTML = '<button class="outline full" data-btn="mic">Thử lại</button>'
+  }
   let stream
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -1003,11 +1128,12 @@ async function recordNow() {
     rec.ondataavailable = (e) => {
       if (e.data.size) parts.push(e.data)
     }
+    rec.onerror = () => fail('Bản ghi bị gián đoạn. Thử ghi lại nhé.')
     rec.onstop = () => {
       stream.getTracks().forEach((t) => t.stop())
       if (micVersion !== version || !modal.open) return
       clearTimeout(timeoutMic)
-      $('#sample').disabled = false
+      sampleButton.disabled = false
       if (parts.length)
         mine = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType || parts[0].type })))
       bar.innerHTML = `${mine ? `<button class="primary full" data-btn="playmine">${icon('play')}Nghe giọng mình</button>` : ''}<button class="outline full sub" data-btn="mic">Ghi lại</button>`
@@ -1016,27 +1142,25 @@ async function recordNow() {
         : 'Không có âm thanh. Thử ghi lại nhé.'
     }
     rec.start()
-    $('#sample').disabled = true
     bar.innerHTML = `<button class="primary full" data-btn="micstop">${icon('pause')}Dừng ghi âm</button>`
     note.textContent = 'Đang ghi âm… Tự dừng sau 15 giây.'
     timeoutMic = setTimeout(() => endRecording(), 15000)
   } catch {
-    stream?.getTracks().forEach((t) => t.stop())
-    note.textContent =
-      'Chưa mở được micro. Bạn có thể cho phép dùng micro trong trình duyệt hoặc chỉ luyện theo mẫu.'
-    bar.innerHTML = '<button class="outline full" data-btn="mic">Thử lại</button>'
+    if (!recorder) stream?.getTracks().forEach((t) => t.stop())
+    fail('Chưa mở được micro. Bạn có thể cho phép dùng micro trong trình duyệt hoặc chỉ luyện theo mẫu.')
   }
 }
 function profile() {
   openDialog(
     cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
-    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b><button data-btn="slow" class="outline">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
+    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
 }
 function start() {
   if (!practice) {
     // The latest time can already be synced while a playing clip defers the redraw.
     elapsed = state['e' + day] || 0
+    sessionCompletedOn = state['d' + day] || 0
     setMode(
       core.phase(elapsed) === 3 || core.mode(day) === 5
         ? 2
@@ -1239,10 +1363,9 @@ document.addEventListener('click', (event) => {
       btn.innerHTML = toggleLabel()
       break
     case 'slow':
-      slow = !slow
+      setSlow(!slow)
       write('ting.slow', slow)
-      if (modal.open) profile()
-      render()
+      document.querySelectorAll('[data-btn="slow"] span').forEach((label) => (label.textContent = speedLabel()))
       break
     case 'month':
       month = i
@@ -1285,7 +1408,7 @@ document.addEventListener('click', (event) => {
       hidden = false
       render()
       window.scrollTo(0, 0)
-      toast('Đã lưu thời gian học')
+      progressToast('Đã lưu thời gian học')
       break
     case 'finish':
       if (practice && elapsed < 1800) {
@@ -1324,13 +1447,23 @@ document.addEventListener('click', (event) => {
       modal.close()
       break
     case 'sync':
-      if (localOnly) {
-        toast('Tiến độ được lưu trong trình duyệt trên thiết bị này.')
-        break
-      }
       if (needsLogin) {
-        if (running) pause()
-        location.assign('/state?login')
+        if (running && !localOnly) {
+          elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
+          checkpoint()
+        }
+        if (!savedOnDevice) {
+          mergeGuestProgress()
+          write('ting.state', state)
+          writePending()
+          sync()
+          if (!savedOnDevice) {
+            toast('Chưa lưu được tiến độ. Đừng đóng trang.')
+            break
+          }
+        }
+        if (localOnly) toast('Tiến độ được lưu trong trình duyệt trên thiết bị này.')
+        else location.assign('/state?login')
       } else sync(true)
       break
   }
@@ -1358,11 +1491,11 @@ async function init() {
   })
   const progress = Promise.race([initialProgress, new Promise((resolve) => setTimeout(resolve, 2600))])
   const [data, wasm, scenarios] = await Promise.all([
-    fetch('/course.json').then((r) => r.json()),
-    fetch('/course.wasm')
+    fetch('/course.json?v=__TING_RELEASE__').then((r) => r.json()),
+    fetch('/course.wasm?v=__TING_RELEASE__')
       .then((r) => r.arrayBuffer())
       .then((b) => WebAssembly.instantiate(b)),
-    fetch('/situations.json').then((r) => r.json()),
+    fetch('/situations.json?v=__TING_RELEASE__').then((r) => r.json()),
   ])
   course = data
   core = wasm.instance.exports

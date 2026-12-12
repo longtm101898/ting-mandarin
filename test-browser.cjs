@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { createServer } = require('node:net')
-const { chromium } = require('playwright')
+const { createServer: createHttpServer } = require('node:http')
+const { chromium, webkit } = require('playwright')
 
 async function nextPort() {
   const listener = createServer()
@@ -72,6 +73,7 @@ async function testListening(browser, host) {
       window.Audio = new Proxy(window.Audio, {
         construct(target, args) {
           const el = new target(...args)
+          window.lessonPlayer = el
           for (const event of ['playing', 'ended']) {
             el.addEventListener(event, () => window.audioEvents.push({ event, path: new URL(el.currentSrc).pathname, time: performance.now() }))
           }
@@ -91,8 +93,19 @@ async function testListening(browser, host) {
       await route.continue().catch(() => {})
     }
     await audio.route(match, delayClip)
+    const pace = audio.locator('[data-btn="slow"]').first()
     await play.click()
+    await audio.waitForFunction(() => window.lessonPlayer.currentTime > 0.1)
+    await pace.click()
+    assert.equal(await play.getAttribute('aria-pressed'), 'true')
+    assert.equal(await audio.evaluate(() => {
+      const p = window.lessonPlayer
+      return !p.paused && p.currentTime >= 0.1 && Math.abs(p.playbackRate - 0.7) < 0.001
+    }), true, 'Slowing down must not restart the current clip')
+    await audio.waitForFunction(() => window.audioEvents.some((e) => e.event === 'ended'))
+    await pace.click() // Back to 1× during the pause, without losing the buffered second line.
     await audio.waitForFunction((path) => window.audioEvents.some((e) => e.path === path && e.event === 'playing'), second)
+    assert.equal(await audio.evaluate(() => window.lessonPlayer.playbackRate), 1)
     const gap = await audio.evaluate(([first, second]) => window.audioEvents.find((e) => e.path === second && e.event === 'playing').time - window.audioEvents.find((e) => e.path === first && e.event === 'ended').time, [first, second])
     assert.ok(gap >= 900 && gap < 1250, 'Expected the configured pause without waiting for the whole download: ' + gap)
     assert.equal(requests, 1, 'The warmed clip should not need a second request')
@@ -101,7 +114,7 @@ async function testListening(browser, host) {
     await audio.reload()
     await play.waitFor()
     const upcoming = audio.waitForRequest((r) => new URL(r.url()).pathname === second)
-    await audio.locator('[data-btn="slow"]').first().click()
+    await pace.click()
     await play.click()
     await upcoming
     await play.click()
@@ -109,6 +122,73 @@ async function testListening(browser, host) {
     assert.equal(await audio.evaluate((path) => window.audioEvents.some((e) => e.path === path && e.event === 'playing'), second), false)
     assert.equal(await play.getAttribute('aria-pressed'), null)
     console.log('OK: stopping in the slow-mode pause cancels the queued clip')
+  } finally {
+    await ctx.close()
+  }
+}
+
+async function testVoiceAndMic(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  ctx.setDefaultTimeout(6000)
+  try {
+    const page = await ctx.newPage()
+    await page.clock.install()
+    await page.addInitScript(() => {
+      if (location.protocol !== 'http:') return
+      localStorage.setItem('ting.deviceVoice', 'true')
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => [{ lang: 'zh-TW' }],
+        speak: (u) => { window.utterance = u },
+        cancel() {}, // Some devices don't fire an error on cancel.
+      } })
+      window.SpeechSynthesisUtterance = class {}
+      Object.defineProperty(navigator, 'mediaDevices', { value: {
+        getUserMedia: () => new Promise((resolve, reject) => {
+          window.deny = reject
+          window.grant = () => resolve({ getTracks: () => [{ stop() { window.released = true } }] })
+        }),
+      } })
+      window.MediaRecorder = class {
+        constructor(stream) { this.stream = stream; window.rec = this }
+        start() { this.state = 'recording' }
+        stop() { this.state = 'inactive'; queueMicrotask(() => this.onstop()) }
+      }
+    })
+    await page.goto(host + '/#day-5')
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const line = page.locator('.pair [data-btn="audio"]').last()
+    const sequence = page.locator('[data-btn="sequence"]').first()
+    await line.click()
+    await sequence.click()
+    await page.clock.fastForward(4600)
+    assert.equal(await sequence.getAttribute('aria-pressed'), 'true', 'Cancelled speech must not play over a new dialogue')
+    await page.evaluate(() => window.utterance.onerror({ error: 'synthesis-failed' }))
+    assert.equal(await sequence.getAttribute('aria-pressed'), 'true', 'Ignore late speech errors')
+    await line.click()
+    const fallback = page.waitForRequest(host + '/voice/' + await line.getAttribute('data-i') + '.mp3')
+    await page.clock.fastForward(4600)
+    await fallback
+    console.log('OK: only the current device voice can fall back to a clip')
+
+    await page.locator('[data-btn="record"]').click()
+    const mic = page.locator('[data-btn="mic"]')
+    const sample = page.locator('#sample')
+    await mic.click()
+    assert.equal(await sample.isDisabled(), true, 'Do not capture the lesson while waiting for microphone permission')
+    await page.evaluate(() => window.deny())
+    await mic.waitFor()
+    assert.equal(await sample.isEnabled(), true)
+    await mic.click()
+    await page.evaluate(() => window.grant())
+    await page.locator('[data-btn="micstop"]').waitFor()
+    await page.locator('dialog [data-btn="slow"]').click()
+    assert.equal(await page.locator('[data-btn="micstop"]').isVisible(), true, 'Changing sample speed must not replace the recorder')
+    await page.evaluate(() => window.rec.onerror())
+    await mic.waitFor()
+    assert.equal(await sample.isEnabled(), true)
+    assert.equal(await page.evaluate(() => window.released), true)
+    assert.match(await page.locator('#micNote').textContent(), /gián đoạn/)
+    console.log('OK: microphone denial and recording errors release the mic and restore sample playback')
   } finally {
     await ctx.close()
   }
@@ -132,7 +212,9 @@ async function testResilience(browser, host) {
         window.clockOffset = 0
         Date.now = () => now() + window.clockOffset
       })
-      await page.route('**/state', (route) => route.fulfill({ json: { resume: 1, e1: boundary - 25 } }))
+      await page.route('**/state', (route) => route.fulfill({
+        json: route.request().method() === 'POST' ? { ok: true } : { resume: 1, e1: boundary - 25 },
+      }))
       await page.goto(host + '/#day-1')
       await page.getByText('Đã đồng bộ với tài khoản').waitFor({ timeout: 5000 })
       await page.locator('[data-btn="start"]').click()
@@ -230,44 +312,68 @@ async function testOptionalSync(browser, host) {
   const page = await context.newPage()
   let requests = 0
   const remote = { d1: 20500 }
-  await context.route(host + '/**', async (route) => {
-    const url = new URL(route.request().url())
-    if (url.pathname === '/') {
-      const response = await route.fetch()
-      const body = (await response.text()).replace('<html lang="vi">', '<html lang="vi" data-cloudflare>')
-      return route.fulfill({ response, body })
+  // Use a real redirect; WebKit's route.fulfill cannot synthesize redirects.
+  const app = createHttpServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, host)
+      if (url.pathname === '/state') {
+        requests++
+        if (url.searchParams.has('login')) {
+          res.writeHead(303, { location: '/?sync=1' })
+          return res.end()
+        }
+        if (req.method === 'POST') {
+          let body = ''
+          for await (const chunk of req) body += chunk
+          Object.assign(remote, JSON.parse(body))
+        }
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        return res.end(JSON.stringify(req.method === 'POST' ? { ok: true } : remote))
+      }
+      const response = await fetch(url)
+      const headers = Object.fromEntries(response.headers)
+      if (url.pathname === '/') {
+        const body = (await response.text()).replace('<html lang="vi">', '<html lang="vi" data-cloudflare>')
+        headers['content-length'] = Buffer.byteLength(body)
+        res.writeHead(response.status, headers)
+        return res.end(body)
+      }
+      res.writeHead(response.status, headers)
+      res.end(Buffer.from(await response.arrayBuffer()))
+    } catch (error) {
+      res.writeHead(500)
+      res.end(String(error))
     }
-    if (url.pathname !== '/state') return route.continue()
-    requests++
-    if (url.searchParams.has('login')) {
-      return route.fulfill({ status: 303, headers: { location: '/?sync=1' } })
-    }
-    if (route.request().method() === 'POST') {
-      Object.assign(remote, route.request().postDataJSON())
-      return route.fulfill({ json: { ok: true } })
-    }
-    return route.fulfill({ json: remote })
   })
-  await page.goto(host)
-  const other = await context.newPage()
-  await other.goto(host + '/#day-2')
-  const secondBookmark = other.locator('main [data-btn="save"]').first()
-  const secondId = await secondBookmark.getAttribute('data-i')
-  const bookmark = page.locator('main [data-btn="save"]').first()
-  const id = await bookmark.getAttribute('data-i')
-  assert.notEqual(id, secondId)
-  await bookmark.click()
-  await secondBookmark.click()
-  await other.close()
-  await page.reload()
-  await page.locator('main [data-btn="save"].saved').first().waitFor()
-  assert.equal(requests, 0)
-  await page.getByText('Đăng nhập để đồng bộ').click()
-  await page.getByText('Đã đồng bộ với tài khoản').waitFor()
-  assert.equal(remote['s' + id], 1)
-  assert.equal(remote['s' + secondId], 1)
-  assert.match(await page.locator('main .badge').first().innerText(), /NGÀY 02/)
-  await context.close()
+  await new Promise((resolve, reject) => {
+    app.once('error', reject)
+    app.listen(0, '127.0.0.1', resolve)
+  })
+  const publicHost = 'http://127.0.0.1:' + app.address().port
+  try {
+    await page.goto(publicHost)
+    const other = await context.newPage()
+    await other.goto(publicHost + '/#day-2')
+    const secondBookmark = other.locator('main [data-btn="save"]').first()
+    const secondId = await secondBookmark.getAttribute('data-i')
+    const bookmark = page.locator('main [data-btn="save"]').first()
+    const id = await bookmark.getAttribute('data-i')
+    assert.notEqual(id, secondId)
+    await bookmark.click()
+    await secondBookmark.click()
+    await other.close()
+    await page.reload()
+    await page.locator('main [data-btn="save"].saved').first().waitFor()
+    assert.equal(requests, 0)
+    await page.getByText('Đăng nhập để đồng bộ').click()
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    assert.equal(remote['s' + id], 1)
+    assert.equal(remote['s' + secondId], 1)
+    assert.match(await page.locator('main .badge').first().innerText(), /NGÀY 02/)
+  } finally {
+    await context.close()
+    await new Promise((resolve) => app.close(resolve))
+  }
   console.log('OK: public learning stays local until login, then merges bookmarks with remote progress')
 }
 
@@ -283,7 +389,8 @@ async function main() {
       if (Date.now() > limit) throw Error('Development server did not start')
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    browser = await chromium.launch({
+    const useWebKit = process.env.TING_BROWSER === 'webkit'
+    browser = await (useWebKit ? webkit : chromium).launch(useWebKit ? {} : {
       executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
       args: ['--no-sandbox'],
     })
@@ -367,6 +474,8 @@ async function main() {
     const first = await list.locator('.savedRow').first().elementHandle()
     await lookup.getByRole('button', { name: 'Xem thêm', exact: true }).click()
     assert.equal(await list.locator('.savedRow').count(), 36)
+    await lookup.locator('.lookup [data-btn="slow"]').click()
+    assert.equal(await list.locator('.savedRow').count(), 36)
     assert.equal(await first.evaluate((el) => el === document.querySelector('#lookupRows .savedRow')), true)
     await lookup.getByRole('searchbox', { name: 'Tra câu' }).fill('ca phe')
     assert.ok((await list.locator('.savedRow').count()) > 0)
@@ -375,6 +484,7 @@ async function main() {
     await ctx.close()
     await testOptionalSync(browser, host)
     await testListening(browser, host)
+    await testVoiceAndMic(browser, host)
     await testResilience(browser, host)
   } finally {
     await browser?.close()

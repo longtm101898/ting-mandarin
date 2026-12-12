@@ -28,6 +28,52 @@ function valid(k, v) {
   const m = /^([de])(\d{1,3})$/.exec(k)
   return !!m && Number.isInteger(v) && v >= 0 && +m[2] > 0 && +m[2] <= 180 && v <= (m[1] === 'e' ? 1800 : 100000)
 }
+function readTimerBases(request, changes) {
+  const header = request.headers.get('x-ting-timer-bases')
+  if (!header) return {}
+  if (header.length > 4096) return null
+  try {
+    const bases = JSON.parse(header)
+    return bases && typeof bases === 'object' && !Array.isArray(bases) &&
+      Object.entries(bases).every(([key, day]) => /^e[1-9]\d{0,2}$/.test(key) && Object.hasOwn(changes, key) &&
+        Number.isInteger(day) && day >= 0 && day <= 100000) ? bases : null
+  } catch {
+    return null
+  }
+}
+function prepareProgressWrite(db, owner, key, value, changes, bases) {
+  const lesson = key.startsWith('e') ? key.slice(1) : key === 'resume' && value ? String(value) : ''
+  const completionKey = 'd' + lesson
+  const completes = lesson && changes[completionKey] > 0
+  const checkpoint = lesson && !completes ? bases['e' + lesson] : undefined
+  // A server-side maximum protects against writes racing between tabs.
+  // An explicit completion can reset the timer, followed by a new offline review.
+  const retainMax = key.startsWith('t') || (key.startsWith('e') && !completes)
+  const update = retainMax ? 'MAX(learning.val,excluded.val)' : 'excluded.val'
+  const conflict = ' ON CONFLICT(owner,item) DO UPDATE SET val=' + update
+  if (checkpoint === undefined) {
+    return { guarded: false, statement: db.prepare('INSERT INTO learning(owner,item,val) VALUES(?,?,?)' + conflict).bind(owner, key, value) }
+  }
+  return {
+    guarded: true,
+    statement: db.prepare(
+      'INSERT INTO learning(owner,item,val) SELECT ?1,?2,?3 WHERE COALESCE((SELECT val FROM learning WHERE owner=?1 AND item=?4),0)=?5' + conflict,
+    ).bind(owner, key, value, completionKey, checkpoint),
+  }
+}
+function orderedProgressEntries(rows, changes) {
+  const completed = []
+  const paired = new Set()
+  for (const [key, value] of rows) {
+    if (!key.startsWith('e')) continue
+    const day = 'd' + key.slice(1)
+    if (!(changes[day] > 0)) continue
+    completed.push([day, changes[day]], [key, value])
+    paired.add(day).add(key)
+  }
+  // With pairs first, each even-sized D1 batch commits both halves together.
+  return completed.concat(rows.filter(([key]) => !paired.has(key)))
+}
 export async function handleProgress(req, db, uid) {
   if (!uid) return new Response('Sign in', { status: 401 })
   if (req.method === 'POST') {
@@ -38,17 +84,16 @@ export async function handleProgress(req, db, uid) {
     const rows = Object.entries(body)
     if (!rows.length || rows.length > 600 || rows.some(([k, v]) => !valid(k, v)))
       return new Response(null, { status: 400 })
-    for (let i = 0; i < rows.length; i += 60)
-      await db.batch(
-        rows
-          .slice(i, i + 60)
-          .map(([k, v]) =>
-            db.prepare(
-              'INSERT INTO learning(owner,item,val) VALUES(?,?,?) ON CONFLICT(owner,item) DO UPDATE SET val=excluded.val',
-            ).bind(uid, k, v),
-          ),
-      )
-    return Response.json({ ok: true })
+    const bases = readTimerBases(req, body)
+    if (!bases) return new Response(null, { status: 400 })
+    let refresh = false
+    const ordered = orderedProgressEntries(rows, body)
+    for (let i = 0; i < ordered.length; i += 60) {
+      const batch = ordered.slice(i, i + 60).map(([key, value]) => prepareProgressWrite(db, uid, key, value, body, bases))
+      const results = await db.batch(batch.map(({ statement }) => statement))
+      if (batch.some(({ guarded }, index) => guarded && results[index].meta.changes === 0)) refresh = true
+    }
+    return Response.json(refresh ? { ok: true, refresh: true } : { ok: true }, { headers: { 'cache-control': 'no-store' } })
   }
   const { results } = await db.prepare('SELECT item,val FROM learning WHERE owner=?').bind(uid).all()
   return Response.json(Object.fromEntries(results.map((r) => [r.item, r.val])), {
@@ -66,9 +111,12 @@ export default {
     const file = assets[url.pathname === '/' ? '/index.html' : url.pathname]
     if (!file) return new Response('Không tìm thấy', { status: 404 })
     const audio = file.type === 'audio/mpeg'
+    const versioned = file.type !== 'text/html' && url.searchParams.get('v') === assetVersion
     const headers = {
       'Content-Type': file.type + (file.type.startsWith('text/') ? '; charset=utf-8' : ''),
-      'Cache-Control': audio ? 'private, max-age=604800' : 'private, no-cache',
+      'Cache-Control': audio
+        ? 'private, max-age=604800'
+        : versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache',
       ETag: file.etag,
     }
     const tags = req.headers.get('If-None-Match')

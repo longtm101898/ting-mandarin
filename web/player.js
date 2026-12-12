@@ -2,15 +2,33 @@
 const player = new Audio()
 let version = 0,
   delay = null,
-  active = null
+  active = null,
+  speechTimer
+export let slow = false
+
+function applyRate() {
+  player.defaultPlaybackRate = slow ? 0.7 : 1
+  player.playbackRate = player.defaultPlaybackRate
+}
+function scheduleNext() {
+  const gap = slow ? 1800 : 950
+  clearTimeout(delay.timer)
+  delay.timer = setTimeout(delay.begin, Math.max(0, gap - (performance.now() - delay.since)))
+}
+export function setSlow(value) {
+  slow = value
+  // Keep the buffered clip and count time already spent in the pause.
+  if (delay) scheduleNext()
+  else if (active) applyRate()
+}
 export function stop() {
   version++
-  const waiting = delay !== null
-  clearTimeout(delay)
-  delay = null
+  clearTimeout(speechTimer)
   player.onended = player.onerror = null
   player.pause()
-  if (waiting) {
+  if (delay) {
+    clearTimeout(delay.timer)
+    delay = null
     player.removeAttribute('src')
     player.load()
   }
@@ -22,22 +40,49 @@ export function stop() {
   }
   active = null
 }
-export function play(ids, button, { speed = 1, gap = 0, fail, finish }) {
-  if (active === button) {
-    stop()
-    return
-  }
+function start(button) {
+  const repeat = active === button
   stop()
-  const run = version
+  if (repeat) return false
   active = button
+  button.classList.add('playing')
+  return true
+}
+export function speak(text, button, voice, fallback) {
+  if (!start(button)) return
+  const run = version
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = voice?.lang || 'zh-CN'
+  if (voice) u.voice = voice
+  u.rate = slow ? 0.64 : 0.91
+  // Some engines deliver callbacks after cancel(), or never start at all.
+  function finish(failed) {
+    if (run !== version) return
+    stop()
+    if (failed && button.isConnected) fallback()
+  }
+  u.onstart = () => {
+    if (run === version) clearTimeout(speechTimer)
+  }
+  u.onend = () => finish(false)
+  u.onerror = (e) => finish(!['interrupted', 'canceled'].includes(e.error))
+  speechTimer = setTimeout(() => finish(true), 4500)
+  try {
+    speechSynthesis.speak(u)
+  } catch {
+    finish(true)
+  }
+}
+export function play(ids, button, { fail, finish }) {
+  if (!start(button)) return
+  const run = version
   if (ids.length > 1) {
     button.dataset.original = button.innerHTML
     button.innerHTML = 'Dừng phát'
     button.setAttribute('aria-pressed', 'true')
   }
-  button.classList.add('playing')
   let index = 0
-  function segment(wait = 0) {
+  function segment(wait = false) {
     if (run !== version) return
     const id = ids[index]
     const row = document.querySelector('[data-sound="' + id + '"]')
@@ -60,7 +105,7 @@ export function play(ids, button, { speed = 1, gap = 0, fail, finish }) {
         finish?.()
         return
       }
-      segment(gap)
+      segment(true)
     }
     // Buffer on the same audio element during the listening pause, without a duplicate fetch.
     player.preload = wait ? 'auto' : 'none'
@@ -71,13 +116,14 @@ export function play(ids, button, { speed = 1, gap = 0, fail, finish }) {
       if (loadFailed) return failure()
       started = true
       row?.classList.add('playing')
-      player.defaultPlaybackRate = speed
-      player.playbackRate = speed
+      applyRate()
       player.preservesPitch = true
       player.play().catch(failure)
     }
-    if (wait) delay = setTimeout(begin, wait)
-    else begin()
+    if (wait) {
+      delay = { begin, since: performance.now() }
+      scheduleNext()
+    } else begin()
   }
   segment()
 }
