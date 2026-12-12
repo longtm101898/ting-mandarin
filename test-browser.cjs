@@ -127,6 +127,106 @@ async function testListening(browser, host) {
   }
 }
 
+async function testDialogueFallback(browser, host) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  page.setDefaultTimeout(6500)
+  try {
+    // Two consecutive missing lines exercise both play() rejection and a failed prefetch.
+    const firstTwo = /\/voice\/[01]\.mp3(\?|$)/
+    await page.route(firstTwo, (route) => route.fulfill({ status: 503 }))
+    await page.addInitScript(() => {
+      window.spoken = []
+      window.dialogueVoices = ['zh-TW', 'zh-CN']
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => window.dialogueVoices.map((lang) => ({ lang })),
+        speak: (u) => { window.spoken.push(u) },
+        cancel() {},
+      } })
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        window.clip = this
+        return play.call(this)
+      }
+    })
+    await page.goto(host + '/#day-5')
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const play = page.locator('.sequence')
+    const saved = await page.evaluate(() => JSON.stringify(localStorage))
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 1)
+    assert.equal(await play.getAttribute('aria-pressed'), 'true')
+    assert.equal(await play.textContent(), 'Dừng phát')
+    assert.equal(await page.locator('[data-sound].playing').getAttribute('data-sound'), '0')
+    await page.evaluate(() => {
+      const first = window.spoken[0]
+      first.onstart()
+      first.onend()
+      first.onend() // A late event must not skip the next line.
+    })
+    await page.waitForFunction(() => window.spoken.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.spoken.map((u) => u.text)), ['你好，欢迎光临', '你好，谢谢'])
+    assert.equal(await page.locator('[data-sound].playing').getAttribute('data-sound'), '1')
+    await page.evaluate(() => {
+      window.spoken[0].onerror({ error: 'synthesis-failed' })
+      window.spoken[1].onstart()
+      window.spoken[1].onend()
+    })
+    await page.waitForFunction(() => window.clip.currentSrc.endsWith('/voice/2.mp3') && window.clip.currentTime > 0.05)
+    assert.equal(await play.getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('dialog[open]').count(), 0)
+    await play.tap()
+
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 3)
+    await play.tap()
+    await page.evaluate(() => {
+      window.spoken[2].onstart()
+      window.spoken[2].onend()
+    })
+    await page.waitForTimeout(1200)
+    assert.equal(await page.evaluate(() => window.spoken.length), 3)
+    assert.equal(await page.locator('.playing').count(), 0)
+
+    await play.tap()
+    await page.waitForFunction(() => window.spoken.length === 4)
+    await page.evaluate(() => window.spoken[3].onend()) // No start: don't count this line as heard.
+    await page.getByRole('dialog', { name: 'Nghe phát âm' }).waitFor()
+    assert.equal(await play.getAttribute('aria-pressed'), null)
+    await page.keyboard.press('Escape')
+
+    // An actual MP3 can finish before fallback and the following recording can still play.
+    await page.unroute(firstTwo)
+    const missingSecond = /\/voice\/1\.mp3(\?|$)/
+    await page.route(missingSecond, (route) => route.fulfill({ status: 503 }))
+    await play.tap()
+    await page.waitForFunction(() => window.clip.currentSrc.endsWith('/voice/0.mp3') && window.clip.currentTime > 0.05)
+    await page.waitForFunction(() => window.spoken.length === 5)
+    assert.equal(await page.locator('[data-sound].playing').getAttribute('data-sound'), '1')
+    assert.equal(await page.evaluate(() => window.spoken[4].lang), 'zh-CN', 'Never prefer the listed Taiwan voice')
+    await page.evaluate(() => {
+      window.spoken[4].onstart()
+      window.spoken[4].onend()
+    })
+    await page.waitForFunction(() => window.clip.currentSrc.endsWith('/voice/2.mp3') && window.clip.currentTime > 0.05)
+    await play.tap()
+
+    await page.evaluate(() => { window.dialogueVoices = ['zh-TW'] })
+    const requested = []
+    page.on('request', (request) => requested.push(new URL(request.url()).pathname))
+    await play.tap()
+    await page.getByRole('dialog', { name: 'Nghe phát âm' }).waitFor()
+    assert.equal(await play.getAttribute('aria-pressed'), null)
+    assert.equal(await page.locator('.playing').count(), 0)
+    assert.equal(await page.evaluate(() => window.spoken.length), 5)
+    assert.ok(!requested.includes('/voice/2.mp3'), 'Do not skip a line or fetch the next when both sources fail')
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), saved)
+    console.log('OK: dialogue playback alternates MP3 and Mainland speech; cancellation, silent speech and Taiwan-only failure never skip lines')
+  } finally {
+    await page.close()
+  }
+}
+
 async function testMarketTurn(browser, host) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
@@ -942,6 +1042,7 @@ async function main() {
     await testQuiz(browser, host)
     await testOptionalSync(browser, host)
     await testListening(browser, host)
+    await testDialogueFallback(browser, host)
     await testVoiceAndMic(browser, host)
     await testMainlandPractice(browser, host)
     await testResilience(browser, host)

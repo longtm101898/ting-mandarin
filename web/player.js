@@ -51,35 +51,49 @@ function start(button) {
 }
 export function speak(text, button, voice, fallback, completed) {
   if (!start(button)) return
-  const run = version
+  narrate({ text, voice }, () => {
+    stop()
+    fallback()
+  }, () => {
+    stop()
+    if (button.isConnected) completed?.()
+  })
+}
+function utterance({ text, voice }) {
   const u = new SpeechSynthesisUtterance(text)
   u.lang = voice?.lang.replaceAll('_', '-') || 'zh-CN'
   if (voice) u.voice = voice
   u.rate = slow ? 0.64 : 0.91
-  // Some engines deliver callbacks after cancel(), or never start at all.
+  return u
+}
+function narrate(sample, fail, next) {
+  const run = ++version
   let started = false
-  function finish(callback) {
+  function settle(callback) {
     if (run !== version) return
-    stop()
-    if (button.isConnected) callback?.()
+    if (!active?.isConnected || document.hidden) return stop()
+    callback()
   }
-  u.onstart = () => {
-    if (run !== version) return
-    started = true
-    clearTimeout(speechTimer)
-  }
-  u.onend = () => finish(completed && !started ? fallback : completed)
-  u.onerror = (e) => finish(['interrupted', 'canceled'].includes(e.error) ? null : fallback)
-  speechTimer = setTimeout(() => finish(fallback), 4500)
   try {
+    const u = utterance(sample)
+    u.onstart = () => {
+      if (run !== version) return
+      started = true
+      clearTimeout(speechTimer)
+    }
+    // A canceled or silent utterance must never advance a dialogue.
+    u.onend = () => {
+      settle(started ? next : fail)
+    }
+    u.onerror = (e) => settle(['interrupted', 'canceled'].includes(e.error) ? stop : fail)
+    speechTimer = setTimeout(() => settle(fail), 4500)
     speechSynthesis.speak(u)
   } catch {
-    finish(fallback)
+    settle(fail)
   }
 }
-export function play(ids, button, { fail, finish, slowClip }) {
+export function play(ids, button, { speech, fail, finish, slowClip }) {
   if (!start(button)) return
-  const run = version
   if (ids.length > 1) {
     button.dataset.original = button.innerHTML
     button.innerHTML = 'Dừng phát'
@@ -87,22 +101,13 @@ export function play(ids, button, { fail, finish, slowClip }) {
   }
   let index = 0
   function segment(wait = false) {
-    if (run !== version) return
+    // Ignore late play() rejections and speech events, including within one dialogue.
+    const run = ++version
     const id = ids[index]
     const row = document.querySelector('[data-sound="' + id + '"]')
     let started = false,
       loadFailed = false
-    const failure = () => {
-      if (run !== version) return
-      stop()
-      fail?.(id)
-    }
-    player.onerror = () => {
-      if (started) failure()
-      else loadFailed = true
-    }
-    player.onended = () => {
-      if (run !== version || !started || !player.ended) return
+    function next() {
       row?.classList.remove('playing')
       if (++index >= ids.length) {
         stop()
@@ -111,6 +116,27 @@ export function play(ids, button, { fail, finish, slowClip }) {
       }
       segment(true)
     }
+    function unavailable() {
+      stop()
+      if (button.isConnected) fail?.(id)
+    }
+    function failure() {
+      if (run !== version) return
+      const sample = speech?.(id)
+      if (!sample) return unavailable()
+      // Keep the same row, Stop control and listening pause when a clip is missing.
+      player.onerror = player.onended = null
+      player.pause()
+      narrate(sample, unavailable, next)
+    }
+    player.onerror = () => {
+      if (run !== version || !player.error) return
+      if (started) failure()
+      else loadFailed = true
+    }
+    player.onended = () => {
+      if (run === version && started && player.ended) next()
+    }
     // Buffer on the same audio element during the listening pause, without a duplicate fetch.
     player.preload = wait ? 'auto' : 'none'
     const revision = clipVersions[id]
@@ -118,9 +144,9 @@ export function play(ids, button, { fail, finish, slowClip }) {
     const begin = () => {
       if (run !== version) return
       delay = null
+      row?.classList.add('playing')
       if (loadFailed) return failure()
       started = true
-      row?.classList.add('playing')
       applyRate(slowClip)
       player.preservesPitch = true
       player.play().catch(failure)
