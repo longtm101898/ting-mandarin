@@ -555,13 +555,25 @@ async function testQuiz(browser, host) {
     await voice.addInitScript(() => {
       localStorage.setItem('ting.deviceVoice', 'true')
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+      window.quizVoices = ['zh-TW']
       Object.defineProperty(window, 'speechSynthesis', { value: {
-        getVoices: () => [{ lang: 'zh-TW' }], cancel() {}, speak(u) { window.utterance = u },
+        getVoices: () => window.quizVoices.map((lang) => ({ lang })),
+        cancel() {}, speak(u) { window.utterance = u },
       } })
     })
     await voice.goto(host + '/#day-6')
     await voice.getByText('Đã đồng bộ với tài khoản').waitFor()
     await voice.locator('[data-btn="start"]').click()
+    const voiceMedia = '**/voice/**'
+    await voice.route(voiceMedia, (route) => route.abort())
+    const bundledAttempt = voice.waitForRequest(voiceMedia)
+    await voice.locator('.question [data-btn="audio"]').click()
+    await bundledAttempt
+    await voice.getByText(/Chưa phát được câu này/).waitFor()
+    assert.equal(await voice.locator('.option:visible').count(), 0)
+    assert.equal(await voice.evaluate(() => Boolean(window.utterance)), false, 'A Taiwan-only device cannot unlock the quiz')
+    await voice.unroute(voiceMedia)
+    await voice.evaluate(() => { window.quizVoices.push('zh-CN') })
     const blocked = await voice.evaluate(() => {
       const play = () => document.querySelector('.question [data-btn="audio"]').click()
       for (const error of ['interrupted', 'canceled']) {
@@ -599,7 +611,8 @@ async function testQuiz(browser, host) {
           $('.option')?.click()
           audio.click()
           window.utterance.onstart()
-          if (!$('#quizOptions').hidden || window.utterance.text !== rows[id][0]) throw Error('Playback ' + d)
+          if (!$('#quizOptions').hidden || window.utterance.text !== rows[id][0] ||
+              window.utterance.lang !== 'zh-CN') throw Error('Playback ' + d)
           window.utterance.onend()
           const options = [...document.querySelectorAll('.option')]
           const labels = options.map((el) => el.textContent.trim())
