@@ -19,6 +19,14 @@ npm run build
 node test.mjs
 ```
 
+Để kiểm tra giao diện trên màn hình điện thoại, chạy bài kiểm thử Chromium:
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node test-browser.cjs
+```
+
 Để sửa phần Rust trong `src/lib.rs`, cài Rust qua rustup rồi chạy các lệnh sau để kiểm thử và biên dịch lại `web/course.wasm`.
 
 ```sh
