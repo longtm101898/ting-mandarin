@@ -299,10 +299,15 @@ function travelHome() {
  <div class="journeys">${situations.map((_, i) => scenarioTile(i)).join('')}</div>`
  }`
 }
+const bookmarkLabel = (kept) => kept ? 'Bỏ lưu' : 'Lưu vào sổ tay'
+function bookmarkButton(id) {
+  const kept = !!state['s' + id]
+  return `<button class="save${kept ? ' saved' : ''}" data-btn="save" data-i="${id}" aria-label="${bookmarkLabel(kept)}" aria-pressed="${kept}">${icon('book')}</button>`
+}
 function lineControls(id, allowMic = false) {
   return `<div class="miniActions"><button class="listen" data-btn="audio" data-i="${id}" aria-label="Nghe mẫu">${icon('sound')}</button>
  ${allowMic ? `<button class="listen" data-btn="sample" data-i="${id}" aria-label="Ghi âm câu của bạn">${icon('mic')}</button>` : ''}
- <button class="save ${state['s' + id] ? 'saved' : ''}" data-btn="save" data-i="${id}" aria-label="${state['s' + id] ? 'Bỏ lưu' : 'Lưu vào sổ tay'}">${icon('book')}</button></div>`
+ ${bookmarkButton(id)}</div>`
 }
 function sequenceControl(ids, label = 'Nghe liền mạch') {
   return `<button class="sequence" data-btn="sequence" data-list="${ids.join(',')}">${icon('play')}${label}</button>`
@@ -374,10 +379,9 @@ main.addEventListener('input', (e) => {
 const saved = () => lines.map((_, i) => i).filter((i) => state['s' + i])
 function sentence(i) {
   const [, py, vi] = lines[i],
-    keep = !!state['s' + i],
     masked = quiz && i % 2 === (practice ? role : 1) && !answers.has(i)
-  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py">${py}</div>${hidden ? '' : `<div class="meaning">${vi}</div>`}`}</div>
- <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}">${icon('sound')}</button><button class="save ${keep ? 'saved' : ''}" aria-label="${keep ? 'Bỏ lưu' : 'Lưu vào sổ tay'}" aria-pressed="${keep}" data-btn="save" data-i="${i}">${icon('book')}</button></div>`
+  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
+ <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}">${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
 function speaker(text, button, preferClip = false) {
   const back = lines.findIndex((a) => a[0] === text)
@@ -518,8 +522,8 @@ function timeline() {
   const ph = core.phase(elapsed)
   return `<div class="card timeline"><h2 class="label">${icon('clock')}Buổi học 30 phút</h2>${steps.map((s, i) => `<div class="row"><span class="tick ${ph === i && practice ? 'current' : ph > i ? 'done' : ''}">${ph > i ? icon('check') : ''}</span>${i === 0 && day === 1 ? 'Làm quen thanh điệu' : s}<small>${[5, 10, 10, 5][i]} phút</small></div>`).join('')}</div>`
 }
-const toggle = () =>
-  `<button class="small" data-btn="hide">${icon(hidden ? 'eye' : 'off')}${hidden ? 'Hiện nghĩa' : 'Ẩn nghĩa'}</button>`
+const toggleLabel = () => icon(hidden ? 'eye' : 'off') + (hidden ? 'Hiện nghĩa' : 'Ẩn nghĩa')
+const toggle = () => `<button class="small" data-btn="hide">${toggleLabel()}</button>`
 let drill = 'dialogue',
   role = 1,
   round = 0,
@@ -551,8 +555,8 @@ function sessionView(t, ids) {
  <div class="stack"><div class="card sheet"><div class="spread"><h2>${t.title}</h2>${drill !== 'test' ? toggle() : ''}</div>
  <p class="muted sub">${title}</p>
  <div class="switch">${['Nghe mẫu', 'Đóng vai', 'Kiểm tra'].map((v, i) => `<button aria-pressed="${drill === ['dialogue', 'role', 'test'][i]}" data-btn="mode" data-i="${i}">${v}</button>`).join('')}</div>
- ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}
- ${toolsBar()}</div>
+ ${toolsBar()}
+ ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}</div>
  <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish">${icon('check')}Hoàn thành</button></div>
  <div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>
  <div class="narrow">${timeline()}</div></div></div>`
@@ -631,8 +635,8 @@ function home() {
  <div class="actions"><button class="primary" data-btn="start">${icon('play')}${elapsed === 1800 ? 'Kết thúc buổi học' : elapsed ? 'Học tiếp · ' + clock() : done ? 'Ôn lại' : 'Bắt đầu học'}</button>${done && core.next() ? `<a class="outline" href="#day-${core.next()}">Bài tiếp theo</a>` : ''}</div>
  </div></section>
 
- <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div><div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
- ${toolsBar()}${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
+ <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div>${toolsBar()}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
+ ${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
  <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
  <div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>
  <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
@@ -674,6 +678,27 @@ function dueBanner() {
   return n
     ? `<div class="card recall"><h3>${n} câu đến lúc ôn</h3><p class="small sub">Nghe lại các câu đã lưu trong sổ tay.</p><button class="outline" data-btn="due">Ôn ngay</button></div>`
     : ''
+}
+function toggleBookmark(id) {
+  const kept = !state['s' + id]
+  save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
+  if (view === 'book') {
+    // Here the saved phrases determine the list itself, not just button styling.
+    render()
+  } else {
+    main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => {
+      button.classList.toggle('saved', kept)
+      button.setAttribute('aria-label', bookmarkLabel(kept))
+      button.setAttribute('aria-pressed', String(kept))
+    })
+    const sidebar = view === 'home' && !practice ? $('.grid > aside') : null
+    if (sidebar) {
+      const banner = sidebar.querySelector('.recall')
+      if (banner) banner.outerHTML = dueBanner()
+      else sidebar.querySelector('.timeline')?.insertAdjacentHTML('beforebegin', dueBanner())
+    }
+  }
+  toast(kept ? 'Đã lưu vào sổ tay' : 'Đã bỏ lưu')
 }
 function startDeck(only) {
   missedDeck = only === 'wrong'
@@ -1152,13 +1177,12 @@ document.addEventListener('click', (event) => {
       render()
       break
     case 'save':
-      save({ ['s' + i]: state['s' + i] ? 0 : 1, ['r' + i]: 0 })
-      render()
-      toast(state['s' + i] ? 'Đã lưu vào sổ tay' : 'Đã bỏ lưu')
+      toggleBookmark(i)
       break
     case 'hide':
       hidden = !hidden
-      render()
+      main.querySelectorAll('.pair .meaning').forEach((meaning) => (meaning.hidden = hidden))
+      btn.innerHTML = toggleLabel()
       break
     case 'slow':
       slow = !slow

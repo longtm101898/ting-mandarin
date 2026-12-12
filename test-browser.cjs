@@ -16,6 +16,104 @@ async function nextPort() {
   return port
 }
 
+async function testListening(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  try {
+    const lesson = await ctx.newPage()
+    lesson.setDefaultTimeout(6000)
+    for (const day of [1, 5]) {
+      await lesson.goto(host + '/#day-' + day)
+      await lesson.getByText('Đã đồng bộ với tài khoản').waitFor()
+      await lesson.locator('[data-btn="start"]').click()
+      await lesson.getByRole('button', { name: 'Nghe mẫu', exact: true }).click()
+      await lesson.evaluate(() => window.scrollTo(0, 0))
+      const positions = await lesson.evaluate(() => {
+        const bottom = (selector) => document.querySelector(selector).getBoundingClientRect().bottom
+        const top = (selector) => document.querySelector(selector).getBoundingClientRect().top
+        return [bottom('.sheet .sequence'), bottom('.sheet [data-btn="record"]'), top('.sheet .phrases'), top('nav')]
+      })
+      assert.ok(Math.max(...positions.slice(0, 2)) <= Math.min(...positions.slice(2)), 'Controls must be above the phrases and bottom navigation')
+    }
+    const sequence = lesson.locator('.sheet [data-btn="sequence"]')
+    const button = await sequence.elementHandle()
+    await sequence.click()
+    const saved = lesson.locator('.sheet .pair [data-btn="save"]').first()
+    const id = Number(await saved.getAttribute('data-i'))
+    const wrote = lesson.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'POST' && r.ok())
+    await saved.click()
+    await wrote
+    assert.equal(await saved.getAttribute('aria-pressed'), 'true')
+    assert.equal(await lesson.evaluate(async (id) => (await (await fetch('/state')).json())['s' + id], id), 1)
+    await lesson.getByRole('button', { name: 'Ẩn nghĩa' }).click()
+    const meaning = lesson.locator('.sheet .phrase .meaning').first()
+    assert.equal(await meaning.isVisible(), false)
+    assert.equal(await lesson.locator('.sheet .phrase .py').first().isVisible(), true)
+    await lesson.getByRole('button', { name: 'Hiện nghĩa' }).click()
+    assert.equal(await meaning.isVisible(), true)
+    await saved.click()
+    assert.equal(await saved.getAttribute('aria-pressed'), 'false')
+    assert.equal(await button.evaluate((el) => el === document.querySelector('.sheet .sequence')), true)
+    assert.equal(await sequence.getAttribute('aria-pressed'), 'true', 'Saving and hiding meanings should not stop playback')
+    await lesson.getByRole('button', { name: 'Đóng vai' }).click()
+    assert.equal(await sequence.count(), 0)
+    const masked = lesson.locator('.sheet [data-btn="show"]')
+    const count = await masked.count()
+    assert.ok(count > 0)
+    await lesson.getByRole('button', { name: 'Ẩn nghĩa' }).click()
+    assert.equal(await masked.count(), count, 'Toggling meanings must not reveal roleplay answers')
+    await lesson.getByRole('button', { name: 'Kiểm tra', exact: true }).click()
+    assert.equal(await sequence.count(), 0)
+    await lesson.getByRole('button', { name: 'Nghe câu', exact: true }).waitFor()
+    console.log('OK: audio controls fit on mobile and playback survives saving and hiding meanings')
+
+    const audio = await ctx.newPage()
+    await audio.addInitScript(() => {
+      window.audioEvents = []
+      window.Audio = new Proxy(window.Audio, {
+        construct(target, args) {
+          const el = new target(...args)
+          for (const event of ['playing', 'ended']) {
+            el.addEventListener(event, () => window.audioEvents.push({ event, path: new URL(el.currentSrc).pathname, time: performance.now() }))
+          }
+          return el
+        },
+      })
+    })
+    await audio.goto(host + '/#day-1')
+    const play = audio.locator('[data-btn="sequence"]').first()
+    await play.waitFor()
+    const [first, second] = (await play.getAttribute('data-list')).split(',').map((id) => '/voice/' + id + '.mp3')
+    let requests = 0
+    const match = '**' + second
+    const delayClip = async (route) => {
+      requests++
+      await new Promise((resolve) => setTimeout(resolve, 370))
+      await route.continue().catch(() => {})
+    }
+    await audio.route(match, delayClip)
+    await play.click()
+    await audio.waitForFunction((path) => window.audioEvents.some((e) => e.path === path && e.event === 'playing'), second)
+    const gap = await audio.evaluate(([first, second]) => window.audioEvents.find((e) => e.path === second && e.event === 'playing').time - window.audioEvents.find((e) => e.path === first && e.event === 'ended').time, [first, second])
+    assert.ok(gap >= 900 && gap < 1250, 'Expected the configured pause without waiting for the whole download: ' + gap)
+    assert.equal(requests, 1, 'The warmed clip should not need a second request')
+    console.log('Dialogue gap with a 370 ms delayed MP3 response:', Math.round(gap), 'ms')
+
+    await audio.reload()
+    await play.waitFor()
+    const upcoming = audio.waitForRequest((r) => new URL(r.url()).pathname === second)
+    await audio.locator('[data-btn="slow"]').first().click()
+    await play.click()
+    await upcoming
+    await play.click()
+    await audio.waitForTimeout(1900)
+    assert.equal(await audio.evaluate((path) => window.audioEvents.some((e) => e.path === path && e.event === 'playing'), second), false)
+    assert.equal(await play.getAttribute('aria-pressed'), null)
+    console.log('OK: stopping in the slow-mode pause cancels the queued clip')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function main() {
   const port = await nextPort()
   const host = 'http://127.0.0.1:' + port
@@ -117,6 +215,8 @@ async function main() {
     assert.ok((await list.locator('.savedRow').count()) > 0)
     assert.ok((await list.locator('.savedRow').count()) <= 12)
     console.log('OK: lookup adds 24 rows without replacing existing results, and resets after a search')
+    await ctx.close()
+    await testListening(browser, host)
   } finally {
     await browser?.close()
     server.kill()
