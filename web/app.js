@@ -66,6 +66,7 @@ const notes = [
   'Không nhìn phiên âm, nói lại cả hai vai.',
 ]
 const pad = (n) => String(n).padStart(2, '0')
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 function dayNum() {
   return Math.floor((Date.now() + 25200000) / 86400000)
 }
@@ -147,7 +148,7 @@ function writePending(changes) {
   savedOnDevice = saved && savedBases
   if (savedOnDevice) memoryOnlyProgress.clear()
   else {
-    for (const key of memoryOnlyProgress.keys()) if (!Object.hasOwn(pending, key)) memoryOnlyProgress.delete(key)
+    for (const key of memoryOnlyProgress.keys()) if (!hasOwn(pending, key)) memoryOnlyProgress.delete(key)
     for (const key in changes || {}) memoryOnlyProgress.set(key, [pending[key], timerBases[key]])
   }
 }
@@ -255,7 +256,7 @@ function reconcileQueuedProgress(remote) {
     if (!lesson) continue
     const completion = 'd' + lesson
     // A completion or undo is an explicit action, not a competing timer checkpoint.
-    if (Object.hasOwn(pending, completion)) continue
+    if (hasOwn(pending, completion)) continue
     const wasComplete = state[completion] || 0, isComplete = remote[completion] || 0
     const finishedElsewhere = !wasComplete && isComplete && !remote[key]
     if (finishedElsewhere && pending.resume === Number(lesson)) delete pending.resume
@@ -272,7 +273,7 @@ function nextProgressBatch() {
   if (entries.length <= 500) return Object.fromEntries(entries)
   // At most 180 completion/timer pairs can exist. Keep those together even when
   // a long offline session needs several requests to drain its queue.
-  const paired = ([key]) => /^[de]\d+$/.test(key) && pending['d' + key.slice(1)] > 0 && Object.hasOwn(pending, 'e' + key.slice(1))
+  const paired = ([key]) => /^[de]\d+$/.test(key) && pending['d' + key.slice(1)] > 0 && hasOwn(pending, 'e' + key.slice(1))
   return Object.fromEntries([...entries.filter(paired), ...entries.filter((entry) => !paired(entry))].slice(0, 500))
 }
 async function sync(refresh = false) {
@@ -312,7 +313,7 @@ async function sync(refresh = false) {
     }
     const batch = nextProgressBatch()
     if (Object.keys(batch).length) {
-      const bases = Object.fromEntries(Object.keys(batch).filter((key) => Object.hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
+      const bases = Object.fromEntries(Object.keys(batch).filter((key) => hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
       const headers = { 'Content-Type': 'application/json', 'X-Ting': '1' }
       if (Object.keys(bases).length) headers['X-Ting-Timer-Bases'] = JSON.stringify(bases)
       const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: true })
@@ -793,9 +794,21 @@ function toggleBookmark(id, kept) {
   if (kept !== !!state['s' + id]) save({ ['s' + id]: Number(kept), ['r' + id]: 0 })
   main.querySelectorAll(`[data-btn="save"][data-i="${id}"]`).forEach((button) => paintBookmark(button, kept))
   if (view === 'book') {
-    // Removing a row is a structural change; let the active sample finish first.
-    syncViewPending = true
-    refreshAfterSync()
+    const playing = $('#savedList .listen.playing')
+    if (playing) {
+      // Leave the audio button and focused search mounted, even if the clip is still loading.
+      const total = saved().length, due = dueIds().length
+      $('#bookReview').innerHTML = total ? bookReviewHead(due) : ''
+      $('[data-btn="filter"]').textContent = bookFilterLabel(total, due)
+      if (!kept && Number(playing.dataset.i) !== id) {
+        $(`#savedList [data-sound="${id}"]`)?.closest('.savedRow')?.remove()
+      }
+    }
+    // Only the playing row itself needs to wait until the clip finishes.
+    if (!playing || Number(playing.dataset.i) === id) {
+      syncViewPending = true
+      refreshAfterSync()
+    }
   } else {
     const sidebar = view === 'home' && !practice ? $('.grid > aside') : null
     if (sidebar) {
@@ -888,6 +901,12 @@ function bookList() {
         .join('')
     : '<p class="sub">Không có câu nào phù hợp.</p>'
 }
+function bookReviewHead(n) {
+  return `<div class="reviewhead"><div><h2>${n ? 'Có ' + n + ' câu đến lúc ôn' : 'Đã ôn xong hôm nay'}</h2><p>Ôn tối đa 10 câu mỗi lượt.</p></div><button class="primary" data-btn="${n ? 'due' : 'allcards'}">${icon('play')}${n ? 'Ôn ngay' : 'Ôn tự do'}</button></div>`
+}
+function bookFilterLabel(total, n) {
+  return `${onlyDue ? 'Đến lúc ôn (' + n + ')' : 'Tất cả (' + total + ')'} · Đổi bộ lọc`
+}
 function bookView() {
   const ids = saved(),
     n = dueIds().length
@@ -896,9 +915,9 @@ function bookView() {
   return `<section class="content"><div class="spread"><h1 class="routeTitle">Sổ tay</h1>${ids.length ? toggle() : ''}</div>${mistakeBanner()}
  ${
    ids.length
-     ? `<div class="reviewhead"><div><h2>${n ? 'Có ' + n + ' câu đến lúc ôn' : 'Đã ôn xong hôm nay'}</h2><p>Ôn tối đa 10 câu mỗi lượt.</p></div><button class="primary" data-btn="${n ? 'due' : 'allcards'}">${icon('play')}${n ? 'Ôn ngay' : 'Ôn tự do'}</button></div>
+     ? `<div id="bookReview">${bookReviewHead(n)}</div>
  <input class="search" type="search" aria-label="Tìm trong sổ tay" placeholder="Tiếng Việt, Pinyin hoặc chữ Hán">
- <div class="spread sub"><button class="small" data-btn="filter">${onlyDue ? 'Đến lúc ôn (' + n + ')' : 'Tất cả (' + ids.length + ')'} · Đổi bộ lọc</button>${speedButton('link')}</div><div class="card" id="savedList">${bookList()}</div>`
+ <div class="spread sub"><button class="small" data-btn="filter">${bookFilterLabel(ids.length, n)}</button>${speedButton('link')}</div><div class="card" id="savedList">${bookList()}</div>`
      : `<div class="card empty">${icon('book')}<h2>Lưu câu bạn muốn ôn</h2><p class="muted">Chạm biểu tượng đánh dấu bên cạnh một câu hội thoại để ôn bằng thẻ nghe.</p><a class="primary" href="#home">Mở bài học</a></div>`
  }</section>`
 }

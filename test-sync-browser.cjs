@@ -218,6 +218,44 @@ async function testCache(browser, host) {
   }
 }
 
+async function testOlderSafariStorageSync(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true })
+  ctx.setDefaultTimeout(6000)
+  try {
+    const page = await ctx.newPage()
+    await page.addInitScript(() => {
+      delete Object.hasOwn
+      const start = Date.now()
+      window.clockOffset = 0
+      Date.now = () => start + window.clockOffset
+    })
+    await page.route('**/state', (route) => route.fulfill({
+      json: route.request().method() === 'POST' ? { ok: true } : {},
+    }))
+    await page.goto(host + '/#day-1')
+    const synced = page.getByRole('button', { name: 'Đã đồng bộ với tài khoản' })
+    await synced.waitFor()
+    const post = page.waitForRequest((r) => r.url() === host + '/state' && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Lưu vào sổ tay' }).first().click()
+    assert.deepEqual((await post).postDataJSON(), { s0: 1, r0: 0 })
+    await synced.waitFor()
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ting.pending'))), {})
+    await page.locator('[data-btn="start"]').click()
+    await page.evaluate(() => { window.clockOffset = 8000 })
+    await page.waitForFunction(() => document.querySelector('#time')?.textContent === '29:52')
+    const checkpoint = page.waitForRequest((r) => r.url() === host + '/state' && r.method() === 'POST')
+    await page.locator('[data-btn="pause"]').click()
+    const timerWrite = await checkpoint
+    assert.equal(timerWrite.postDataJSON().e1, 8)
+    assert.equal(timerWrite.headers()['x-ting-timer-bases'], '{"e1":0}')
+    await synced.waitFor()
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ting.pending'))), {})
+    console.log('OK: a browser without Object.hasOwn can still sync bookmarks and timer checkpoints')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function testCompletionRace(browser, host) {
   // No route mocks: another writer and the browser use the same local SQLite account.
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true })
@@ -324,6 +362,60 @@ async function testPhraseSearch(browser, host) {
   }
 }
 
+async function testNotebookPlayback(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  ctx.setDefaultTimeout(6000)
+  let release
+  const stalled = new Promise((resolve) => { release = resolve })
+  try {
+    const page = await ctx.newPage()
+    const state = { s0: 1, s1: 1, s82: 1 }
+    await page.route('**/state', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: state })
+      Object.assign(state, route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.route('**/voice/82.mp3', async (route) => {
+      await stalled
+      await route.continue().catch(() => {})
+    })
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        window.clip = this
+        return play.call(this)
+      }
+    })
+    await page.goto(host + '/#book')
+    const search = page.getByRole('searchbox', { name: 'Tìm trong sổ tay' })
+    await search.fill('h')
+    const rows = page.locator('#savedList .savedRow')
+    const save = (id) => rows.locator(`[data-btn="save"][data-i="${id}"]`)
+    const audio = rows.locator('[data-btn="audio"][data-i="82"]')
+    const pending = page.waitForRequest('**/voice/82.mp3')
+    await audio.tap()
+    await pending
+    await search.focus()
+    await save(0).evaluate((button) => button.click())
+    assert.equal(await save(0).count(), 0, 'A stalled clip must not delay another row’s removal')
+    assert.equal(await search.evaluate((input) => document.activeElement === input), true)
+    assert.equal(await page.locator('.reviewhead h2').textContent(), 'Có 2 câu đến lúc ôn')
+    assert.match(await page.locator('[data-btn="filter"]').textContent(), /Tất cả \(2\)/)
+    release()
+    await page.waitForFunction(() => window.clip.currentTime > 0.05 && !window.clip.paused)
+    await save(1).tap()
+    assert.equal(await rows.count(), 1)
+    assert.equal(await search.inputValue(), 'h')
+    assert.equal(await page.locator('.reviewhead h2').textContent(), 'Có 1 câu đến lúc ôn')
+    assert.match(await page.locator('[data-btn="filter"]').textContent(), /Tất cả \(1\)/)
+    assert.equal(await audio.evaluate((button) => button.classList.contains('playing') && !window.clip.paused), true)
+    console.log('OK: removing other notebook rows updates counts without interrupting loading or playing audio')
+  } finally {
+    release()
+    await ctx.close()
+  }
+}
+
 async function testGuestStorage(browser, host) {
   for (const mode of ['sync', 'local']) {
     const ctx = await browser.newContext()
@@ -388,9 +480,11 @@ withDevServer(async (host) => {
   })
   try {
     await testProgress(browser, host)
+    await testOlderSafariStorageSync(browser, host)
     await testCompletionRace(browser, host)
     await testHero(browser, host)
     await testPhraseSearch(browser, host)
+    await testNotebookPlayback(browser, host)
     await testGuestStorage(browser, host)
     // WebKit's resource timing implementation reports cached transfer sizes differently.
     if (!useWebKit) await testCache(browser, host)
