@@ -43,7 +43,14 @@ async function testTimer(browser, host) {
         assert.equal(remote.d1, undefined, 'No timer path automatically marks the day done')
         assert.ok(Object.keys(remote).filter((k) => /^t\d+$/.test(k)).every((k) => k === dayKey), 'A jumped wall date cannot move credited study')
       }
-      await run({ page, time, control, advance, assertCheckpoint, posts })
+      const syncElapsed = async (seconds) => {
+        remote.e1 = seconds
+        const read = page.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'GET')
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await read
+        await synced.waitFor()
+      }
+      await run({ page, time, control, advance, assertCheckpoint, posts, syncElapsed })
     } finally {
       await ctx.close()
     }
@@ -127,6 +134,72 @@ async function testTimer(browser, host) {
   }, { e1: 1799, resume: 1 })
 
   console.log('OK: wall jumps, suspension/lifecycle races, resume/reload, jitter and earned completion preserve study time')
+
+  async function assertMeter(page, seconds) {
+    const width = await page.locator('.timerline div').evaluate((el) => parseFloat(el.style.width))
+    assert.ok(Math.abs(width - seconds / 18) < 0.002, 'Progress meter must show the captured elapsed time')
+  }
+  const freeze = (page) => page.evaluate(() => document.dispatchEvent(new Event('freeze')))
+
+  await withLesson(async ({ page, time, control, advance, assertCheckpoint, syncElapsed }) => {
+    await advance(2400)
+    assert.equal(await time(), '18:58')
+    await control('Tạm dừng').focus()
+    await syncElapsed(690)
+    await freeze(page)
+    assert.equal(await time(), '18:30')
+    await assertMeter(page, 690)
+    assert.equal(await control('Tiếp tục').evaluate((el) => el === document.activeElement), true)
+    await assertCheckpoint(690, 2)
+  }, { e1: 660, resume: 1 })
+
+  async function whileAudioLoads(page, check) {
+    let release
+    const loading = new Promise((done) => { release = done })
+    await page.route('**/voice/**', async (route) => {
+      await loading
+      await route.continue().catch(() => {})
+    })
+    try {
+      const audio = page.getByRole('button', { name: 'Nghe câu', exact: true })
+      await audio.focus()
+      const originalAudio = await audio.elementHandle()
+      const request = page.waitForRequest('**/voice/**')
+      await audio.press('Space')
+      await request
+      await check()
+      assert.equal(await originalAudio.evaluate((el) => el.isConnected && document.activeElement === el &&
+        el.classList.contains('playing')), true, 'The timer must not replace or stop the current audio')
+    } finally {
+      release()
+    }
+  }
+
+  for (const viaSync of [true, false]) {
+    await withLesson(async ({ page, time, advance, assertCheckpoint, syncElapsed }) => {
+      await whileAudioLoads(page, async () => {
+        if (viaSync) {
+          await syncElapsed(1800)
+          await freeze(page)
+        } else {
+          await advance(1200)
+        }
+        assert.equal(await time(), '00:00')
+        await assertMeter(page, 1800)
+        assert.equal(await page.locator('[data-btn="pause"]').count(), 0)
+        await assertCheckpoint(1800, viaSync ? 0 : 1)
+      })
+    }, { e1: viaSync ? 1790 : 1799, resume: 1 })
+  }
+
+  await withLesson(async ({ page, time, control, syncElapsed }) => {
+    await control('Tạm dừng').focus()
+    await syncElapsed(1800)
+    await freeze(page)
+    assert.equal(await time(), '00:00')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'time', 'Keep focus when the focused timer control is removed')
+  }, { e1: 1790, resume: 1 })
+  console.log('OK: synced pause and finished timer repaint without replacing active audio or losing keyboard focus')
 }
 
 async function main() {

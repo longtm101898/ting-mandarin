@@ -1394,15 +1394,34 @@ function pause(sample = true) {
   checkpoint()
   studyClock = null
 }
+function paintStudyTimer() {
+  const timer = $('#time')
+  if (!timer) return
+  timer.textContent = clock()
+  $('.timerline div').style.width = elapsed / 18 + '%'
+  const button = $('[data-btn="pause"]')
+  if (!button) return
+  if (elapsed === 1800) {
+    // The study view may wait for current audio before it can render the next
+    // stage. Don't leave a completed timer with an actionable pause button.
+    if (document.activeElement === button) {
+      timer.tabIndex = -1
+      timer.focus({ preventScroll: true })
+    }
+    button.remove()
+    return
+  }
+  const label = running ? 'Tạm dừng' : 'Tiếp tục'
+  if (button.getAttribute('aria-label') !== label) {
+    button.setAttribute('aria-label', label)
+    button.innerHTML = icon(running ? 'pause' : 'play')
+  }
+}
 function suspendStudyClock() {
   if (!running) return
   // Don't accrue an unobserved interval as the page is hidden or suspended.
   pause(false)
-  const button = $('[data-btn="pause"]')
-  if (button) {
-    button.setAttribute('aria-label', 'Tiếp tục')
-    button.innerHTML = icon('play')
-  }
+  paintStudyTimer()
 }
 function route({ initial = false, oldURL } = {}) {
   chapterStartVersion++
@@ -2004,9 +2023,8 @@ function tick() {
   // The timer keeps going, but the next stage can wait until the clip or recording ends.
   if (phase !== shownPhase && !modal.open && !document.querySelector('.playing')) {
     render()
-  } else if (before !== elapsed && $('#time')) {
-    $('#time').textContent = clock()
-    $('.timerline div').style.width = elapsed / 18 + '%'
+  } else if (before !== elapsed) {
+    paintStudyTimer()
   }
 }
 // Keep the optional counter out of listening prompts and the normal lesson bundle.
