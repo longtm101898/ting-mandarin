@@ -96,7 +96,7 @@ const client = await (await get('app.js?v=' + version)).text()
 for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wasm', 'situations.json']) {
   assert.ok(client.includes(dependency + '?v=' + version) && html.includes(dependency + '?v=' + version), dependency)
 }
-for (const lazy of ['tea-practice.js', 'market-art.js']) {
+for (const lazy of ['tea-practice.js', 'market-art.js', 'about.js']) {
   assert.ok(!html.includes(lazy))
   assert.ok(client.includes("import('./" + lazy + "?v=" + version + "')"))
   assert.equal((await get(lazy + '?v=' + version)).headers.get('cache-control'), 'private, max-age=31536000, immutable')

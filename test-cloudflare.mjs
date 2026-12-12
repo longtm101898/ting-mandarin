@@ -17,7 +17,7 @@ for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wa
   assert.ok(index.includes(path) && app.includes(path), dependency)
   assert.deepEqual(read(release + '/' + dependency), read(dependency))
 }
-for (const lazy of ['tea-practice.js', 'market-art.js']) {
+for (const lazy of ['tea-practice.js', 'market-art.js', 'about.js']) {
   assert.ok(!index.includes(lazy))
   assert.ok(app.includes("import('/" + release + "/" + lazy + "')"))
   assert.deepEqual(read(release + '/' + lazy), read(lazy))
