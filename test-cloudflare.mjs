@@ -17,9 +17,11 @@ for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wa
   assert.ok(index.includes(path) && app.includes(path), dependency)
   assert.deepEqual(read(release + '/' + dependency), read(dependency))
 }
-assert.ok(!index.includes('tea-practice.js'))
-assert.ok(app.includes("import('/" + release + "/tea-practice.js')"))
-assert.deepEqual(read(release + '/tea-practice.js'), read('tea-practice.js'))
+for (const lazy of ['tea-practice.js', 'market-art.js']) {
+  assert.ok(!index.includes(lazy))
+  assert.ok(app.includes("import('/" + release + "/" + lazy + "')"))
+  assert.deepEqual(read(release + '/' + lazy), read(lazy))
+}
 const styles = read(release + '/style.css').toString()
 for (const path of ['manrope-latin-wght-normal.woff2', 'taipei.webp', 'taipei-small.webp']) {
   assert.ok(styles.includes('/' + release + '/' + path), path)
