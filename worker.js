@@ -1,3 +1,15 @@
+function assetBytes(file) {
+  if (file.bytes) return file.bytes
+  if (Uint8Array.fromBase64) {
+    file.bytes = Uint8Array.fromBase64(file.base64)
+  } else {
+    const binary = atob(file.base64)
+    file.bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) file.bytes[i] = binary.charCodeAt(i)
+  }
+  return file.bytes
+}
+
 function valid(k, v) {
   if (!Number.isInteger(v) || v < 0) return false
   if (/^q[1-9][0-9]{0,2}$/.test(k)) {
@@ -49,41 +61,35 @@ export default {
     }
     const file = assets[url.pathname === '/' ? '/index.html' : url.pathname]
     if (!file) return new Response('Không tìm thấy', { status: 404 })
-    if (file[0] === 'audio/mpeg') {
-      const bytes = Uint8Array.from(atob(file[1]), (c) => c.charCodeAt(0))
-      const headers = {
-        'Content-Type': 'audio/mpeg',
-        'Cache-Control': 'private, max-age=604800',
-        'Accept-Ranges': 'bytes',
-      }
-      const range = req.headers.get('Range')
-      let start = 0,
-        end = bytes.length - 1
-      if (range) {
-        const m = /^bytes=([0-9]*)-([0-9]*)$/.exec(range)
-        if (m?.[1]) {
-          start = Number(m[1])
-          if (m[2]) end = Math.min(end, Number(m[2]))
-        } else if (m?.[2]) start = Math.max(0, bytes.length - Number(m[2]))
-        else start = bytes.length
-        if (start > end)
-          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + bytes.length } })
-        headers['Content-Range'] = `bytes ${start}-${end}/${bytes.length}`
-      }
-      headers['Content-Length'] = String(end - start + 1)
-      return new Response(req.method === 'HEAD' ? null : bytes.subarray(start, end + 1), {
-        status: range ? 206 : 200,
-        headers,
-      })
+    const audio = file.type === 'audio/mpeg'
+    const headers = {
+      'Content-Type': file.type + (file.type.startsWith('text/') ? '; charset=utf-8' : ''),
+      'Cache-Control': audio ? 'private, max-age=604800' : 'private, no-cache',
+      ETag: file.etag,
     }
-    return new Response(
-      Uint8Array.from(atob(file[1]), (c) => c.charCodeAt(0)),
-      {
-        headers: {
-          'Content-Type': file[0] + (file[0].startsWith('text/') ? '; charset=utf-8' : ''),
-          'Cache-Control': 'private, no-cache',
-        },
-      },
-    )
+    const tags = req.headers.get('If-None-Match')
+    if (tags && (req.method === 'GET' || req.method === 'HEAD')) {
+      const matches = tags.split(',').some((tag) => tag.trim().replace(/^W\//, '') === file.etag)
+      if (tags === '*' || matches) return new Response(null, { status: 304, headers })
+    }
+    if (audio) headers['Accept-Ranges'] = 'bytes'
+    const ifRange = req.headers.get('If-Range')
+    const range = audio && (!ifRange || ifRange === file.etag) && req.headers.get('Range')
+    let start = 0,
+      end = file.size - 1
+    if (range) {
+      const m = /^bytes=([0-9]*)-([0-9]*)$/.exec(range)
+      if (m?.[1]) {
+        start = Number(m[1])
+        if (m[2]) end = Math.min(end, Number(m[2]))
+      } else if (m?.[2]) start = Math.max(0, file.size - Number(m[2]))
+      else start = file.size
+      if (start > end)
+        return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + file.size } })
+      headers['Content-Range'] = `bytes ${start}-${end}/${file.size}`
+    }
+    headers['Content-Length'] = String(end - start + 1)
+    const body = req.method === 'HEAD' ? null : assetBytes(file).subarray(start, end + 1)
+    return new Response(body, { status: range ? 206 : 200, headers })
   },
 }

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 const goals = fs
   .readFileSync('goals.txt', 'utf8')
   .trim()
@@ -24,13 +25,17 @@ const topics = fs
 if (topics.length !== 30) throw Error('Missing topic')
 const situations = JSON.parse(fs.readFileSync('situations.json', 'utf8'))
 const assets = {}
+function addAsset(path, type, data) {
+  const etag = '"' + createHash('sha256').update(data).digest('base64url') + '"'
+  assets[path] = { type, etag, size: data.length, base64: data.toString('base64') }
+}
 const nAudio = 244 + situations.extra.length
 for (let id = 0; id < nAudio; id++) {
   const data = fs.readFileSync('clips/' + id + '.mp3')
   if (data.length < 950) throw Error('Bad speech clip ' + id)
-  assets['/voice/' + id + '.mp3'] = ['audio/mpeg', data.toString('base64')]
+  addAsset('/voice/' + id + '.mp3', 'audio/mpeg', data)
 }
-assets['/situations.json'] = ['application/json', Buffer.from(JSON.stringify(situations)).toString('base64')]
+addAsset('/situations.json', 'application/json', Buffer.from(JSON.stringify(situations)))
 for (const f of fs.readdirSync('web')) {
   let type = {
     html: 'text/html',
@@ -42,9 +47,9 @@ for (const f of fs.readdirSync('web')) {
     wasm: 'application/wasm',
     txt: 'text/plain',
   }[f.split('.').at(-1)]
-  assets['/' + f] = [type, fs.readFileSync('web/' + f).toString('base64')]
+  addAsset('/' + f, type, fs.readFileSync('web/' + f))
 }
-assets['/course.json'] = ['application/json', Buffer.from(JSON.stringify(topics)).toString('base64')]
+addAsset('/course.json', 'application/json', Buffer.from(JSON.stringify(topics)))
 fs.mkdirSync('dist/server', { recursive: true })
 if (fs.existsSync('.openai/hosting.json')) {
   fs.mkdirSync('dist/.openai', { recursive: true })

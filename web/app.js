@@ -146,7 +146,7 @@ async function sync(refresh = false) {
       state = { ...remote, ...pending }
       hydrated = true
       write('ting.state', state)
-      dates()
+      if (core) dates()
       if (!loading && !practice && !modal.open && !studying && !document.activeElement?.matches('input,select')) {
         if (view === 'home' && !location.hash.startsWith('#day-')) {
           day = resumeDay()
@@ -1221,6 +1221,7 @@ function tick() {
   }
 }
 async function init() {
+  const progress = Promise.race([sync(true), new Promise((resolve) => setTimeout(resolve, 2600))])
   const [data, wasm, scenarios] = await Promise.all([
     fetch('/course.json').then((r) => r.json()),
     fetch('/course.wasm')
@@ -1237,7 +1238,7 @@ async function init() {
     ...scenarios.extra,
   ]
   dates()
-  await Promise.race([sync(true), new Promise((resolve) => setTimeout(resolve, 2600))])
+  await progress
   loading = false
   route()
   window.addEventListener('hashchange', route)
