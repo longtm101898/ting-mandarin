@@ -8,6 +8,8 @@ Ví dụ: ngày 9 tập chọn ăn tại chỗ hoặc mang đi, ngày 61 tìm ga
 
 Mặc định, Tīng phát MP3 có sẵn trong bài. Khi chọn **Giọng thiết bị**, Tīng ưu tiên giọng Phổ thông có mã vùng Trung Quốc đại lục (ví dụ `zh-CN`) cho từng câu, nếu có. Các đoạn hội thoại phát liền mạch và lượt **Nghe chủ quán** vẫn dùng MP3.
 
+Cuối mỗi chủ đề (mỗi 6 ngày), **Thi cuối chủ đề** có 4 câu nghe hiểu và 4 câu chọn lời đáp trong đoạn hội thoại đã học. Phần này không bắt buộc, không chấm phát âm và không ảnh hưởng ngày học. Chỉ lưu điểm tốt nhất sau khi nộp đủ 8 câu. Bài thi chưa nộp có thể mở lại trong cùng tab; tải lại trang sẽ bắt đầu lượt mới.
+
 ## Chạy trên máy
 
 Dùng Node.js 24 và npm. Dự án đã có sẵn WebAssembly và 270 đoạn âm thanh, không cần cài thêm thư viện.
@@ -31,6 +33,7 @@ node test.mjs
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node test-browser.cjs
+node test-chapter-exam.cjs
 node test-sync-browser.cjs
 node test-mobile-ui.cjs
 node test-accessibility.cjs

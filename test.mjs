@@ -35,6 +35,19 @@ assert.equal((await request('a', { d180: 20800, s0: 1, e25: 128 })).status, 200)
 await request('a', { s0: 0, e25: 156 })
 assert.deepEqual(await (await request('a')).json(), { s0: 0, d180: 20800, e25: 156 })
 assert.deepEqual(await (await request('b')).json(), {})
+assert.equal((await request('chapter', { x0: 1 })).status, 400)
+assert.equal((await request('chapter', { x31: 1 })).status, 400)
+assert.equal((await request('chapter', { x1: 9 })).status, 400)
+assert.equal((await request('chapter', { x01: 3 })).status, 400)
+assert.equal((await request('chapter', { x1: 0, x30: 8, q6: 4 })).status, 200)
+assert.equal((await request('chapter', { x1: 5 })).status, 200)
+assert.deepEqual(await (await request('chapter', { x1: 2 })).json(), { ok: true, refresh: true })
+assert.deepEqual(await (await request('chapter')).json(), { x1: 5, x30: 8, q6: 4 })
+assert.deepEqual(await (await request('chapter', { x2: 0 })).json(), { ok: true })
+assert.equal((await (await request('chapter')).json()).x2, 0)
+assert.deepEqual(await (await request('b')).json(), {})
+console.log('OK: chapter best score validates, stores zero, stays separate from quizzes and cannot be reduced by a stale write')
+
 await request('timer-test', { e1: 850, t20800: 500 })
 await request('timer-test', { e1: 120, t20800: 10 })
 await request('timer-test', { e1: 0 })
@@ -96,7 +109,7 @@ const client = await (await get('app.js?v=' + version)).text()
 for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wasm', 'situations.json']) {
   assert.ok(client.includes(dependency + '?v=' + version) && html.includes(dependency + '?v=' + version), dependency)
 }
-for (const lazy of ['tea-practice.js', 'market-art.js', 'about.js']) {
+for (const lazy of ['tea-practice.js', 'market-art.js', 'about.js', 'chapter-exam.js']) {
   assert.ok(!html.includes(lazy))
   assert.ok(client.includes("import('./" + lazy + "?v=" + version + "')"))
   assert.equal((await get(lazy + '?v=' + version)).headers.get('cache-control'), 'private, max-age=31536000, immutable')

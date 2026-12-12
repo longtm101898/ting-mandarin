@@ -10,8 +10,10 @@ function assetBytes(file) {
   return file.bytes
 }
 
+const bestChapterKey = (key) => /^x(?:[1-9]|[12]\d|30)$/.test(key)
 function valid(k, v) {
   if (!Number.isInteger(v) || v < 0) return false
+  if (bestChapterKey(k)) return v <= 8
   if (/^q[1-9][0-9]{0,2}$/.test(k)) {
     const d = Number(k.slice(1))
     return d <= 180 && v <= ((d - 1) % 6 < 4 ? 2 : 8)
@@ -42,6 +44,12 @@ function readTimerBases(request, changes) {
   }
 }
 function prepareProgressWrite(db, owner, key, value, changes, bases) {
+  if (bestChapterKey(key)) {
+    // Signal a refresh if an old tab/offline retake tried to reduce the best score.
+    return { guarded: true, statement: db.prepare(
+      'INSERT INTO learning(owner,item,val) VALUES(?,?,?) ON CONFLICT(owner,item) DO UPDATE SET val=excluded.val WHERE excluded.val >= learning.val',
+    ).bind(owner, key, value) }
+  }
   const lesson = key.startsWith('e') ? key.slice(1) : key === 'resume' && value ? String(value) : ''
   const completionKey = 'd' + lesson
   const completes = lesson && changes[completionKey] > 0
