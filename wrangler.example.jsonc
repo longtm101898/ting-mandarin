@@ -1,0 +1,21 @@
+{
+  "name": "ting-mandarin",
+  "main": "cloudflare.js",
+  "compatibility_date": "2025-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
+    "POLICY_AUD": "YOUR-APPLICATION-AUD"
+  },
+  "build": { "command": "npm run build:cloudflare" },
+  "assets": { "directory": "./dist/public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ting-mandarin",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}

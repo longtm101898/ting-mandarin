@@ -25,7 +25,19 @@ const topics = fs
 if (topics.length !== 30) throw Error('Missing topic')
 const situations = JSON.parse(fs.readFileSync('situations.json', 'utf8'))
 const assets = {}
+const cloudflare = process.argv.includes('--cloudflare')
+if (cloudflare) {
+  fs.rmSync('dist/public', { recursive: true, force: true })
+  fs.mkdirSync('dist/public/voice', { recursive: true })
+}
 function addAsset(path, type, data) {
+  if (cloudflare) {
+    if (path === '/index.html') {
+      data = data.toString().replace('<html lang="vi">', '<html lang="vi" data-cloudflare>')
+    }
+    fs.writeFileSync('dist/public' + path, data)
+    return
+  }
   const etag = '"' + createHash('sha256').update(data).digest('base64url') + '"'
   assets[path] = { type, etag, size: data.length, base64: data.toString('base64') }
 }
@@ -50,6 +62,7 @@ for (const f of fs.readdirSync('web')) {
   addAsset('/' + f, type, fs.readFileSync('web/' + f))
 }
 addAsset('/course.json', 'application/json', Buffer.from(JSON.stringify(topics)))
+if (cloudflare) process.exit(0)
 fs.mkdirSync('dist/server', { recursive: true })
 if (fs.existsSync('.openai/hosting.json')) {
   fs.mkdirSync('dist/.openai', { recursive: true })

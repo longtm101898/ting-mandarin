@@ -83,6 +83,12 @@ const write = (k, v) => {
     localStorage.setItem(k, JSON.stringify(v))
   } catch {}
 }
+const cloudflare = document.documentElement.hasAttribute('data-cloudflare')
+let needsLogin = cloudflare && !read('ting.sync', false)
+if (cloudflare && new URLSearchParams(location.search).get('sync') === '1') {
+  needsLogin = false
+  history.replaceState(null, '', location.pathname + location.hash)
+}
 let useDevice = read('ting.deviceVoice', false)
 let state = read('ting.state', {}),
   pending = read('ting.pending', {}),
@@ -130,6 +136,7 @@ function save(changes) {
   sync()
 }
 function syncText() {
+  if (needsLogin) return 'Đã lưu trên thiết bị · Đăng nhập để đồng bộ'
   return busy
     ? 'Đang đồng bộ…'
     : connected
@@ -157,18 +164,27 @@ function applySyncedLesson() {
   }
   elapsed = state['e' + day] || 0
 }
+async function requestProgress(options) {
+  const response = await fetch('/state', { ...options, redirect: 'manual' })
+  if (cloudflare && (response.type === 'opaqueredirect' || [401, 403].includes(response.status))) {
+    needsLogin = true
+    hydrated = false
+    write('ting.sync', false)
+  }
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw Error()
+  return response.json()
+}
 async function fetchProgress() {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 9000)
   try {
-    const response = await fetch('/state', { cache: 'no-store', signal: controller.signal })
-    if (!response.ok) throw Error()
-    return await response.json()
+    return await requestProgress({ cache: 'no-store', signal: controller.signal })
   } finally {
     clearTimeout(timeout)
   }
 }
 async function sync(refresh = false) {
+  if (needsLogin) return
   if (busy) {
     retry = true
     retryRefresh ||= refresh
@@ -179,6 +195,7 @@ async function sync(refresh = false) {
   try {
     if (refresh || !hydrated) {
       const remote = await fetchProgress()
+      if (cloudflare) write('ting.sync', true)
       const merged = { ...remote, ...pending }
       const changed =
         Object.keys(state).length !== Object.keys(merged).length ||
@@ -198,14 +215,14 @@ async function sync(refresh = false) {
     }
     const batch = Object.fromEntries(Object.entries(pending).slice(0, 500))
     if (Object.keys(batch).length) {
-      const r = await fetch('/state', {
+      const result = await requestProgress({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Ting': '1' },
         body: JSON.stringify(batch),
         keepalive: true,
         signal: AbortSignal.timeout?.(9000),
       })
-      if (!r.ok) throw Error()
+      if (!result.ok) throw Error()
       for (const k in batch) if (pending[k] === batch[k]) delete pending[k]
       write('ting.pending', pending)
       if (Object.keys(pending).length) retry = true
@@ -1005,7 +1022,7 @@ async function recordNow() {
 }
 function profile() {
   openDialog(
-    'Hồ sơ của Long',
+    cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
     `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b><button data-btn="slow" class="outline">${slow ? 'Chậm · 0,7×' : 'Thường · 1×'}</button></div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
 }
@@ -1300,7 +1317,10 @@ document.addEventListener('click', (event) => {
       modal.close()
       break
     case 'sync':
-      sync(true)
+      if (needsLogin) {
+        if (running) pause()
+        location.assign('/state?login')
+      } else sync(true)
       break
   }
 })

@@ -46,3 +46,15 @@ sh compile.sh
 Máy chủ `worker.js` cần cơ sở dữ liệu D1 với tên liên kết `DB` và bảng trong `drizzle/0000_learning.sql`. Cổng xác thực phải loại bỏ giá trị `oai-authenticated-user-id` do máy khách gửi và tự đặt mã người dùng sau khi xác thực. Chỉ dùng `dev.mjs` khi phát triển trên máy cá nhân.
 
 Cấu hình riêng của môi trường triển khai và dữ liệu học của người dùng không nằm trong kho mã nguồn.
+
+### Cloudflare Workers và D1
+
+Bản Cloudflare phục vụ trang học công khai và lưu tiến độ trên trình duyệt. Chọn **Đăng nhập để đồng bộ** trên từng thiết bị để đồng bộ bài học và sổ tay. Thay đổi đang chờ trên thiết bị được ưu tiên khi trùng mục với dữ liệu D1.
+
+1. Chạy `npm ci`, sao chép `wrangler.example.jsonc` thành `wrangler.jsonc` và đăng nhập bằng `npx wrangler login`.
+2. Chạy `npx wrangler d1 create ting-mandarin`, điền `database_id` vào cấu hình rồi chạy `npx wrangler d1 migrations apply DB --remote`.
+3. Trong Cloudflare Zero Trust, bật One-time PIN. Tạo ứng dụng Access loại Self-hosted cho đường dẫn `ting-mandarin.<subdomain>.workers.dev/state`. Tạo chính sách Allow với Emails chỉ gồm địa chỉ của bạn.
+4. Đặt `TEAM_DOMAIN` thành URL của nhóm (dạng `https://<team>.cloudflareaccess.com`, bỏ dấu gạch chéo cuối) và `POLICY_AUD` thành Application Audience của ứng dụng Access.
+5. Chạy `npx wrangler deploy` rồi `npx wrangler secret put OWNER_EMAIL` và nhập cùng địa chỉ email. Worker kiểm tra chữ ký của Cloudflare Access và địa chỉ này trước khi đọc hoặc ghi D1.
+
+Wrangler tự chạy `npm run build:cloudflare` để xuất tài nguyên vào `dist/public`. Kiểm tra cấu hình bằng `npx wrangler deploy --dry-run`. Chạy `node test-cloudflare.mjs` sau khi build để kiểm tra bản xuất và quyền đồng bộ với dữ liệu mô phỏng.
