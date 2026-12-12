@@ -224,6 +224,53 @@ async function testResilience(browser, host) {
   }
 }
 
+async function testOptionalSync(browser, host) {
+  const context = await browser.newContext()
+  context.setDefaultTimeout(5000)
+  const page = await context.newPage()
+  let requests = 0
+  const remote = { d1: 20500 }
+  await context.route(host + '/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/') {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<html lang="vi">', '<html lang="vi" data-cloudflare>')
+      return route.fulfill({ response, body })
+    }
+    if (url.pathname !== '/state') return route.continue()
+    requests++
+    if (url.searchParams.has('login')) {
+      return route.fulfill({ status: 303, headers: { location: '/?sync=1' } })
+    }
+    if (route.request().method() === 'POST') {
+      Object.assign(remote, route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true } })
+    }
+    return route.fulfill({ json: remote })
+  })
+  await page.goto(host)
+  const other = await context.newPage()
+  await other.goto(host + '/#day-2')
+  const secondBookmark = other.locator('main [data-btn="save"]').first()
+  const secondId = await secondBookmark.getAttribute('data-i')
+  const bookmark = page.locator('main [data-btn="save"]').first()
+  const id = await bookmark.getAttribute('data-i')
+  assert.notEqual(id, secondId)
+  await bookmark.click()
+  await secondBookmark.click()
+  await other.close()
+  await page.reload()
+  await page.locator('main [data-btn="save"].saved').first().waitFor()
+  assert.equal(requests, 0)
+  await page.getByText('Đăng nhập để đồng bộ').click()
+  await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+  assert.equal(remote['s' + id], 1)
+  assert.equal(remote['s' + secondId], 1)
+  assert.match(await page.locator('main .badge').first().innerText(), /NGÀY 02/)
+  await context.close()
+  console.log('OK: public learning stays local until login, then merges bookmarks with remote progress')
+}
+
 async function main() {
   const port = await nextPort()
   const host = 'http://127.0.0.1:' + port
@@ -326,6 +373,7 @@ async function main() {
     assert.ok((await list.locator('.savedRow').count()) <= 12)
     console.log('OK: lookup adds 24 rows without replacing existing results, and resets after a search')
     await ctx.close()
+    await testOptionalSync(browser, host)
     await testListening(browser, host)
     await testResilience(browser, host)
   } finally {

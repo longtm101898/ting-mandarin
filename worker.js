@@ -28,36 +28,40 @@ function valid(k, v) {
   const m = /^([de])(\d{1,3})$/.exec(k)
   return !!m && Number.isInteger(v) && v >= 0 && +m[2] > 0 && +m[2] <= 180 && v <= (m[1] === 'e' ? 1800 : 100000)
 }
+export async function handleProgress(req, db, uid) {
+  if (!uid) return new Response('Sign in', { status: 401 })
+  if (req.method === 'POST') {
+    if (req.headers.get('content-type') !== 'application/json' || req.headers.get('x-ting') !== '1')
+      return new Response(null, { status: 403 })
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return new Response(null, { status: 400 })
+    const rows = Object.entries(body)
+    if (!rows.length || rows.length > 600 || rows.some(([k, v]) => !valid(k, v)))
+      return new Response(null, { status: 400 })
+    for (let i = 0; i < rows.length; i += 60)
+      await db.batch(
+        rows
+          .slice(i, i + 60)
+          .map(([k, v]) =>
+            db.prepare(
+              'INSERT INTO learning(owner,item,val) VALUES(?,?,?) ON CONFLICT(owner,item) DO UPDATE SET val=excluded.val',
+            ).bind(uid, k, v),
+          ),
+      )
+    return Response.json({ ok: true })
+  }
+  const { results } = await db.prepare('SELECT item,val FROM learning WHERE owner=?').bind(uid).all()
+  return Response.json(Object.fromEntries(results.map((r) => [r.item, r.val])), {
+    headers: { 'cache-control': 'no-store' },
+  })
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
     if (url.pathname === '/state') {
       const uid = req.headers.get('oai-authenticated-user-id')
-      if (!uid) return new Response('Sign in', { status: 401 })
-      if (req.method === 'POST') {
-        if (req.headers.get('content-type') !== 'application/json' || req.headers.get('x-ting') !== '1')
-          return new Response(null, { status: 403 })
-        const body = await req.json().catch(() => null)
-        if (!body || typeof body !== 'object' || Array.isArray(body)) return new Response(null, { status: 400 })
-        const rows = Object.entries(body)
-        if (!rows.length || rows.length > 600 || rows.some(([k, v]) => !valid(k, v)))
-          return new Response(null, { status: 400 })
-        for (let i = 0; i < rows.length; i += 60)
-          await env.DB.batch(
-            rows
-              .slice(i, i + 60)
-              .map(([k, v]) =>
-                env.DB.prepare(
-                  'INSERT INTO learning(owner,item,val) VALUES(?,?,?) ON CONFLICT(owner,item) DO UPDATE SET val=excluded.val',
-                ).bind(uid, k, v),
-              ),
-          )
-        return Response.json({ ok: true })
-      }
-      const { results } = await env.DB.prepare('SELECT item,val FROM learning WHERE owner=?').bind(uid).all()
-      return Response.json(Object.fromEntries(results.map((r) => [r.item, r.val])), {
-        headers: { 'cache-control': 'no-store' },
-      })
+      return handleProgress(req, env.DB, uid)
     }
     const file = assets[url.pathname === '/' ? '/index.html' : url.pathname]
     if (!file) return new Response('Không tìm thấy', { status: 404 })

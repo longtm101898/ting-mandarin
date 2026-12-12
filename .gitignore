@@ -4,3 +4,6 @@ node_modules
 .openai/hosting.json
 .env
 .env.*
+.wrangler/
+.dev.vars*
+wrangler.jsonc
