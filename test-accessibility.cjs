@@ -148,7 +148,7 @@ async function testPlayback(page, host) {
 
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  await page.route('**/voice/82.mp3', async (route) => {
+  await page.route('**/voice/revised/82-*.mp3', async (route) => {
     await gate
     await route.fulfill({ status: 503 }).catch(() => {})
   })
@@ -156,8 +156,8 @@ async function testPlayback(page, host) {
   const query = page.getByRole('searchbox', { name: 'Tra câu' })
   await query.waitFor()
   const count = await page.locator('#lookupCount[role="status"]').elementHandle()
-  await query.fill('tai bei che zhan')
-  const pending = page.waitForRequest('**/voice/82.mp3')
+  await query.fill('huo che zhan')
+  const pending = page.waitForRequest('**/voice/revised/82-*.mp3')
   await page.locator('[data-btn="audio"][data-i="82"]').press('Enter')
   await pending
   await query.fill('ni hao')

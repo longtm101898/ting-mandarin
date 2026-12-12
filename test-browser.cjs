@@ -154,7 +154,8 @@ async function testMarketTurn(browser, host) {
       })
     })
     const press = (name) => page.locator(`[data-btn="market${name}"]`).press('Enter')
-    const heard = (id) => page.waitForFunction((id) => window.clips.includes('/voice/' + id + '.mp3'), id)
+    const heard = (id) => page.waitForFunction((id) => window.clips.some((path) => path === '/voice/' + id + '.mp3' ||
+      path.startsWith('/voice/revised/' + id + '-')), id)
     const panel = page.locator('.market')
     const picture = panel.getByRole('checkbox', { name: 'Hiện minh họa' })
     const start = page.locator('[data-btn="start"]')
@@ -164,6 +165,9 @@ async function testMarketTurn(browser, host) {
     assert.equal(await page.locator('.phrases').isVisible(), true)
     await press('Open')
     await heard(12)
+    await press('Hint')
+    assert.match(await panel.innerText(), /Zài zhèlǐ chī háishi dǎbāo\?/)
+    await press('Hint')
     assert.equal(await panel.getByRole('status').count(), 1)
     assert.equal(await page.locator('.phrases').count(), 0)
     assert.equal(await panel.locator('[lang]:visible, .marketChoices, #marketPicture').count(), 0)
@@ -175,7 +179,7 @@ async function testMarketTurn(browser, host) {
     assert.equal(assets.length, 0, 'No art before a reply or in text mode')
     const outcome = await panel.innerText()
     assert.match(outcome, /khay/)
-    assert.match(outcome, /Nèiyòng\./)
+    assert.match(outcome, /Zài zhèlǐ chī\./)
     const loading = gate()
     await page.route('**/market-art.js*', async (route) => {
       await loading.until
@@ -191,7 +195,7 @@ async function testMarketTurn(browser, host) {
     assert.equal(await art.locator('.stallServe').evaluate((el) => getComputedStyle(el).animationName), 'none')
     assert.equal(await panel.locator('.playing').count(), 0, 'Toggling art does not replay audio')
     for (const [id, line, result] of [
-      [249, 'Wàidài, xièxie.', 'hộp'],
+      [249, 'Qǐng bāng wǒ dǎbāo.', 'hộp'],
       [251, 'Zài lái yì bēi chá.', 'ly trà'],
       [15, 'Bú yòng le, xièxie.', 'phiếu gọi món'],
     ]) {
@@ -328,6 +332,96 @@ async function testTeaPractice(browser, host) {
   }
 }
 
+async function testMainlandPractice(browser, host) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true })
+  page.setDefaultTimeout(7000)
+  try {
+    const state = { resume: 61, e61: 330, q61: 1, m80: 20500, s80: 1, r80: 205011, s255: 1, c5: 20500 }
+    const posts = []
+    await page.route('**/state', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: state })
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.addInitScript(() => {
+      window.voices = ['zh-TW', 'zh-Hant', 'zh-SG', 'zh-CN']
+      window.speech = []
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => window.voices.map((lang) => ({ lang })),
+        speak(u) { window.speech.push([u.lang, u.text]); u.onstart(); u.onend() },
+        cancel() {},
+      } })
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+    })
+    await page.goto(host)
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const hear = page.locator('[data-btn="audio"][data-i="80"]')
+    const profile = page.locator('[data-btn="profile"]')
+    const toggle = async () => {
+      await profile.click()
+      await page.locator('[data-btn="voiceMode"]').click()
+      await page.keyboard.press('Escape')
+    }
+    const playClip = async () => {
+      const request = page.waitForRequest('**/voice/revised/80-*.mp3')
+      await hear.click()
+      assert.match((await request).url(), /\/voice\/revised\/80-[0-9a-f]{16}\.mp3$/)
+      await page.waitForFunction(() => !document.querySelector('.playing'))
+    }
+    await playClip() // bundled playback by default
+    await toggle()
+    assert.equal(await page.evaluate(() => localStorage.getItem('ting.deviceVoice')), 'true')
+    await hear.click()
+    await page.evaluate(() => { window.voices = ['zh-TW', 'zh-Hans-SG', 'cmn-Hans-CN'] })
+    await hear.click()
+    await page.evaluate(() => { window.voices = ['zh-TW', 'cmn-Hant-TW'] })
+    await playClip()
+    await toggle()
+    assert.equal(await page.evaluate(() => localStorage.getItem('ting.deviceVoice')), 'false')
+    await page.route('**/voice/revised/80-*.mp3', (route) => route.abort())
+    await page.evaluate(() => { window.voices = ['zh-TW', 'zh_CN'] })
+    await hear.click()
+    await page.waitForFunction(() => window.speech.length === 3)
+    await page.evaluate(() => { window.voices = [] })
+    await hear.click()
+    await page.getByRole('dialog', { name: 'Nghe phát âm' }).waitFor()
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(() => window.speech), [
+      ['zh-CN', '地铁站在哪里'], ['cmn-Hans-CN', '地铁站在哪里'], ['zh-CN', '地铁站在哪里'],
+    ])
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ting.state'))), state)
+    assert.deepEqual(posts, [])
+    // Already-completed learners keep their badge. An old in-progress walk is a valid prefix.
+    await page.goto(host + '/#talk')
+    await page.locator('[href="#talk-6"]').getByText('Đã luyện').waitFor()
+    await page.evaluate(() => {
+      localStorage.setItem('ting.scenario.5', JSON.stringify([[104, 255], [106, 256], [257, 108]]))
+    })
+    await page.locator('[href="#talk-6"]').click()
+    await page.getByText('Lượt 4 / 5').waitFor()
+    const reply = (id) => page.locator('[data-btn="say"][data-i="' + id + '"]').click()
+    const next = () => page.locator('[data-btn="nextTurn"]').click()
+    await reply(110)
+    await next()
+    await page.getByText('Lượt 5 / 5').waitFor()
+    await page.locator('[data-btn="prompt"]').click()
+    await page.getByText('Èr hào zhàntái.', { exact: true }).waitFor()
+    assert.deepEqual(posts, [], 'No grade or completion until the last reply')
+    await reply(71)
+    await next()
+    await page.getByText('Đã luyện 5 lượt').waitFor()
+    assert.equal(await page.locator('.sceneResult [data-list]').getAttribute('data-list'), '104,255,106,256,257,108,109,110,111,71')
+    await page.locator('main').getByText('Đã đồng bộ với tài khoản').waitFor()
+    assert.equal(await page.evaluate(() => localStorage.getItem('ting.scenario.5')), '[]')
+    assert.equal(posts.length, 1)
+    assert.deepEqual(Object.keys(posts[0]).sort(), ['c5', 'h' + posts[0].c5])
+    assert.equal(posts[0]['h' + posts[0].c5], 1 << 5)
+    console.log('OK: Mainland voices, cached clip revisions, progress and railway scene resume')
+  } finally {
+    await page.close()
+  }
+}
+
 async function testVoiceAndMic(browser, host) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   ctx.setDefaultTimeout(6000)
@@ -338,7 +432,7 @@ async function testVoiceAndMic(browser, host) {
       if (location.protocol !== 'http:') return
       localStorage.setItem('ting.deviceVoice', 'true')
       Object.defineProperty(window, 'speechSynthesis', { value: {
-        getVoices: () => [{ lang: 'zh-TW' }],
+        getVoices: () => [{ lang: 'zh-TW' }, { lang: 'zh-CN' }],
         speak: (u) => { window.utterance = u },
         cancel() {}, // Some devices don't fire an error on cancel.
       } })
@@ -360,6 +454,7 @@ async function testVoiceAndMic(browser, host) {
     const line = page.locator('.pair [data-btn="audio"]').last()
     const sequence = page.locator('[data-btn="sequence"]').first()
     await line.click()
+    assert.equal(await page.evaluate(() => window.utterance.voice.lang), 'zh-CN')
     await sequence.click()
     await page.clock.fastForward(4600)
     assert.equal(await sequence.getAttribute('aria-pressed'), 'true', 'Cancelled speech must not play over a new dialogue')
@@ -460,13 +555,25 @@ async function testQuiz(browser, host) {
     await voice.addInitScript(() => {
       localStorage.setItem('ting.deviceVoice', 'true')
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+      window.quizVoices = ['zh-TW']
       Object.defineProperty(window, 'speechSynthesis', { value: {
-        getVoices: () => [{ lang: 'zh-TW' }], cancel() {}, speak(u) { window.utterance = u },
+        getVoices: () => window.quizVoices.map((lang) => ({ lang })),
+        cancel() {}, speak(u) { window.utterance = u },
       } })
     })
     await voice.goto(host + '/#day-6')
     await voice.getByText('Đã đồng bộ với tài khoản').waitFor()
     await voice.locator('[data-btn="start"]').click()
+    const voiceMedia = '**/voice/**'
+    await voice.route(voiceMedia, (route) => route.abort())
+    const bundledAttempt = voice.waitForRequest(voiceMedia)
+    await voice.locator('.question [data-btn="audio"]').click()
+    await bundledAttempt
+    await voice.getByText(/Chưa phát được câu này/).waitFor()
+    assert.equal(await voice.locator('.option:visible').count(), 0)
+    assert.equal(await voice.evaluate(() => Boolean(window.utterance)), false, 'A Taiwan-only device cannot unlock the quiz')
+    await voice.unroute(voiceMedia)
+    await voice.evaluate(() => { window.quizVoices.push('zh-CN') })
     const blocked = await voice.evaluate(() => {
       const play = () => document.querySelector('.question [data-btn="audio"]').click()
       for (const error of ['interrupted', 'canceled']) {
@@ -504,7 +611,8 @@ async function testQuiz(browser, host) {
           $('.option')?.click()
           audio.click()
           window.utterance.onstart()
-          if (!$('#quizOptions').hidden || window.utterance.text !== rows[id][0]) throw Error('Playback ' + d)
+          if (!$('#quizOptions').hidden || window.utterance.text !== rows[id][0] ||
+              window.utterance.lang !== 'zh-CN') throw Error('Playback ' + d)
           window.utterance.onend()
           const options = [...document.querySelectorAll('.option')]
           const labels = options.map((el) => el.textContent.trim())
@@ -835,6 +943,7 @@ async function main() {
     await testOptionalSync(browser, host)
     await testListening(browser, host)
     await testVoiceAndMic(browser, host)
+    await testMainlandPractice(browser, host)
     await testResilience(browser, host)
     await testMarketTurn(browser, host)
     await testTeaPractice(browser, host)

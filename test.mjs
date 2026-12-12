@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import worker from './dist/server/index.js'
 const db = new DatabaseSync(':memory:')
 db.exec(fs.readFileSync('drizzle/0000_learning.sql', 'utf8'))
@@ -152,6 +153,26 @@ const travel = await (await get('situations.json')).json()
 const phrases = [...data.flatMap((t) => t.pairs.flat()), null, null, null, null, ...travel.extra]
 assert.equal(travel.scenes.length, 12)
 assert.equal(phrases.length, 270)
+assert.doesNotMatch(JSON.stringify([data, travel]), /内用|外带|捷运|台北|台中|月台|淡水|Đài Bắc|Đài Trung|Đạm Thủy|Nhiêu Hà/)
+assert.deepEqual(travel.scenes[1].turns[1], [12, 13, 249])
+assert.deepEqual(travel.scenes[5].turns.slice(-2), [[109, 110], [111, 71]])
+const updates = JSON.parse(fs.readFileSync('clips/mainland.json', 'utf8')).clips
+assert.deepEqual(Object.keys(updates).map(Number), [12, 13, 80, 82, 83, 105, 106, 110, 111, 209, 249, 255, 256, 269])
+const player = await (await get('player.js?v=' + version)).text()
+for (const [id, { text, sha256 }] of Object.entries(updates)) {
+  assert.equal(phrases[id][0], text)
+  const hash = sha256.slice(0, 16)
+  assert.ok(player.includes(JSON.stringify(id) + ':"' + hash + '"'))
+  const clip = await get('voice/revised/' + id + '-' + hash + '.mp3')
+  assert.equal(clip.status, 200)
+  assert.equal(clip.headers.get('cache-control'), 'private, max-age=31536000, immutable')
+  assert.equal(createHash('sha256').update(Buffer.from(await clip.arrayBuffer())).digest('hex'), sha256)
+  const legacy = await get('voice/' + id + '.mp3')
+  const legacyBytes = Buffer.from(await legacy.arrayBuffer())
+  assert.deepEqual(legacyBytes, fs.readFileSync('clips/' + id + '.mp3'))
+  assert.notEqual(createHash('sha256').update(legacyBytes).digest('hex'), sha256)
+}
+console.log('OK: Mainland lesson, station dialogue and versioned MP3s match the recorded transcripts')
 assert.deepEqual(
   travel.scenes.flatMap((s) => s.topics).sort((a, b) => a - b),
   Array.from({ length: 30 }, (_, i) => i + 1),

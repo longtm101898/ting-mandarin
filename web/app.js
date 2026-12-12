@@ -429,7 +429,16 @@ function lookupMatches() {
 function lookupRows(ids) {
   return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" aria-haspopup="dialog" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
 }
-const lookupCount = (count) => count ? `${Math.min(count, lookupLimit)}/${count} câu phù hợp` : 'Không tìm thấy. Thử “tàu”, “ni3 hao3” hoặc “車站”.'
+function lookupCount(count) {
+  if (count) return `${Math.min(count, lookupLimit)}/${count} câu phù hợp`
+  // Recognition only: an old place name must never play a different destination.
+  const sign = foldHanzi(term)
+  if (sign === '台北车站' || sign === '请问怎么去台北车站')
+    return 'Táiběi Chēzhàn là ga chính Đài Bắc. Để hỏi đường đến ga tàu hỏa nói chung, tìm “huǒchēzhàn”.'
+  const hint = regionalTerms[sign]
+  if (hint) return `Ở Đài Loan bạn có thể gặp “${hint[0]}”. Tìm “${hint[1]}” để nghe cách nói trong bài.`
+  return 'Không tìm thấy. Thử “tàu”, “ni3 hao3” hoặc “车站”.'
+}
 function updateLookup() {
   // Keep the live count mounted while replacing the results it describes.
   const ids = lookupMatches()
@@ -515,15 +524,15 @@ function mistakeBanner() {
   if (!n) return ''
   return `<section class="missed"><div><b>${n} câu từng nghe sai</b><p>Ôn lại bằng thẻ nghe.</p></div><button class="outline" data-btn="mistakes">Ôn câu sai</button></section>`
 }
+// Prefer the bundled clip over a device voice tagged for a different region.
+// Some engines report cmn-Hans-CN, zh_CN or zh-Hans-CN instead of zh-CN.
+function mainlandVoice(voices) {
+  return voices?.find((v) => /^(?:zh(?:[-_]cmn)?|cmn)(?:[-_]Hans)?[-_]CN(?:[-_]|$)/i.test(v.lang))
+}
 function playSequence(ids, button, callbacks = {}) {
   if (recorder?.state === 'recording') return
   mine?.pause()
-  const single = ids.length === 1
-  if (
-    useDevice &&
-    single &&
-    window.speechSynthesis?.getVoices().some((v) => /^(zh[-_](TW|CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
-  ) {
+  if (useDevice && ids.length === 1 && mainlandVoice(window.speechSynthesis?.getVoices?.())) {
     speaker(ids[0], button, true, callbacks)
     return
   }
@@ -565,11 +574,8 @@ function speaker(id, button, preferClip = false, { finish, fail } = {}) {
     )
   }
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return fallback()
-  const voices = speechSynthesis.getVoices()
-  const voice =
-    voices.find((v) => /^zh[-_]TW/i.test(v.lang)) ||
-    voices.find((v) => /^(zh[-_](CN|SG|Hans|Hant)|cmn)/i.test(v.lang))
-  if (voices.length && !voice) return fallback()
+  const voice = mainlandVoice(speechSynthesis.getVoices?.())
+  if (!voice) return fallback()
   speak(text, button, voice, fallback, finish)
 }
 function stats() {
@@ -1031,6 +1037,11 @@ const signAliases = {
   換: '换', 邊: '边', 進: '进', 衛: '卫', 檯: '台', 營: '营', 業: '业', 醫: '医', 藥: '药',
   錢: '钱', 飯: '饭', 館: '馆', 銀: '银', 鐵: '铁', 鐘: '钟', 傘: '伞', 嗎: '吗', 裡: '里', 裏: '里',
   遊: '游', 幾: '几', 點: '点', 開: '开', 紅: '红', 麼: '么', 時: '时', 結: '结', 帳: '账', 謝: '谢',
+  內: '内', 帶: '带', 廣: '广', 無: '无', 廳: '厅', 這: '这', 還: '还',
+}
+const regionalTerms = {
+  捷运: ['jiéyùn', 'dìtiě'], 捷运站: ['jiéyùnzhàn', 'dìtiězhàn'], 月台: ['yuètái', 'zhàntái'],
+  内用: ['nèiyòng', 'zài zhèlǐ chī'], 外带: ['wàidài', 'dǎbāo'],
 }
 const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
 let phraseIndex, topicIndex
@@ -1377,7 +1388,7 @@ async function recordNow() {
 function profile() {
   openDialog(
     cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
-    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Giọng có sẵn là tiếng Trung phổ thông tổng hợp. Chọn giọng thiết bị để ưu tiên giọng Đài Loan nếu máy hỗ trợ. Khi nghe cả đoạn, trang dùng âm thanh tổng hợp sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
+    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Bài học dùng tiếng Phổ thông ở Trung Quốc đại lục và chữ giản thể. Nếu máy có giọng tương ứng, bạn có thể dùng giọng đó cho từng câu. Khi nghe cả đoạn hoặc chọn “Nghe chủ quán”, bạn sẽ nghe giọng tổng hợp có sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
 }
 function start() {
@@ -1833,7 +1844,7 @@ async function init() {
   addEventListener('pagehide', () => {
     if (running) pause()
   })
-  window.speechSynthesis?.getVoices()
+  window.speechSynthesis?.getVoices?.()
   setInterval(tick, 300)
 }
 init().catch((e) => {

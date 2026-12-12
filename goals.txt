@@ -8,10 +8,10 @@ Xin bàn cho hai người|Xin xem thực đơn|Hỏi món được yêu thích|H
 Nói về chế độ ăn|Yêu cầu không thêm hành|Gọi thêm trứng|Xin thêm một chén cơm
 Gọi tính tiền|Hỏi có thể trả bằng thẻ không|Từ chối lấy túi|Nhận tiền thừa
 Hỏi xem có thể mặc thử|Xin đổi sang cỡ lớn hơn|Tìm màu mình thích|Hỏi về mức giảm giá
-Tìm ga tàu điện|Hỏi tuyến đến ga chính Đài Bắc|Hỏi có cần đổi tàu không|Tìm đúng cửa ra
+Tìm ga tàu điện ngầm|Hỏi tuyến đến ga tàu hỏa|Hỏi có cần đổi tàu không|Tìm đúng cửa ra
 Xác nhận xe có đi biển|Hỏi còn bao nhiêu trạm|Nhờ báo khi đến nơi|Xác nhận trạm cần xuống
 Đưa địa chỉ cho tài xế|Hỏi thời gian di chuyển|Hỏi tình hình giao thông|Chọn điểm xuống xe
-Mua vé đi Đài Trung|Chọn vé một chiều|Nghe giờ khởi hành|Xác nhận sân ga
+Mua vé đi Quảng Châu|Chọn vé một chiều|Nghe giờ khởi hành|Xác nhận sân ga
 Tìm quầy làm thủ tục|Trả lời về hành lý ký gửi|Tìm cửa lên máy bay|Nghe giờ lên máy bay
 Xác nhận đã đặt phòng|Xuất trình hộ chiếu|Xác nhận số đêm ở lại|Hỏi giờ ăn sáng
 Báo điều hòa bị hỏng|Nhờ đổi phòng|Hỏi giờ trả phòng|Gửi hành lý tại quầy
