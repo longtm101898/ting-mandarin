@@ -761,27 +761,26 @@ async function testResilience(browser, host) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   ctx.setDefaultTimeout(6000)
   await ctx.addInitScript(() => { localStorage.clear() })
+  await ctx.clock.install()
   try {
     for (const [boundary, heading, time] of [[300, 'Nghe và nhại', '24:'], [900, 'Luyện đối đáp', '14:'], [1500, 'Tự kiểm tra', '04:'], [1800, 'Đã đủ 30 phút', '00:']]) {
       const page = await ctx.newPage()
-      await page.addInitScript(() => {
-        const now = Date.now.bind(Date)
-        window.clockOffset = 0
-        Date.now = () => now() + window.clockOffset
-      })
       await page.route('**/state', (route) => route.fulfill({
         json: route.request().method() === 'POST' ? { ok: true } : { resume: 1, e1: boundary - 25 },
       }))
       await page.goto(host + '/#day-1')
       await page.getByText('Đã đồng bộ với tài khoản').waitFor({ timeout: 5000 })
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
       await page.locator('[data-btn="start"]').click()
       await page.getByRole('button', { name: 'Nghe mẫu', exact: true }).click()
       const playing = page.locator('.sheet [data-btn="sequence"]')
       await playing.click()
-      await page.evaluate(() => { window.clockOffset += 26000 })
+      // Advance through ordinary timer heartbeats, not a wall-clock jump.
+      await page.clock.runFor(26600)
       await page.waitForFunction((time) => document.querySelector('#time')?.textContent.startsWith(time), time, { timeout: 2500 })
         .catch(async (err) => { throw Error('Timer did not advance at ' + boundary + ' s: ' + await page.locator('#time').textContent(), { cause: err }) })
       assert.equal(await playing.getAttribute('aria-pressed'), 'true', 'The stage transition must not stop the current audio')
+      await page.clock.resume()
       await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 10000 })
       if (boundary === 900) assert.equal(await page.getByRole('button', { name: 'Đóng vai' }).getAttribute('aria-pressed'), 'true')
       if (boundary === 1500) assert.equal(await page.getByRole('button', { name: 'Kiểm tra', exact: true }).getAttribute('aria-pressed'), 'true')

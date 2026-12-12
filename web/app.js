@@ -70,8 +70,8 @@ const pad = (n) => String(n).padStart(2, '0')
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 const bestChapterKey = (key) => /^x(?:[1-9]|[12]\d|30)$/.test(key)
 const chapterRoute = (hash) => Number(/^chapter-([1-9]|[12]\d|30)$/.exec(hash)?.[1]) || 0
-function dayNum() {
-  return Math.floor((Date.now() + 25200000) / 86400000)
+function dayNum(now = Date.now()) {
+  return Math.floor((now + 25200000) / 86400000)
 }
 const date = (n) => new Date(n * 86400000)
 const when = (n) => date(n).toLocaleDateString('vi-VN', { timeZone: 'UTC' })
@@ -165,7 +165,8 @@ let course,
   hidden = false,
   practice = false,
   running = false,
-  since = 0,
+  studyClock = null,
+  studyRemainder = 0,
   elapsed = 0,
   sessionCompletedOn = 0,
   shownPhase = -1,
@@ -1347,15 +1348,38 @@ function render({ keepMode = false, focus } = {}) {
   main.setAttribute('aria-label', title)
   if (!modal.open) restoreFocus(previous, scope, focus && $(focus))
 }
+// A study heartbeat normally samples every 300 ms. Allow scheduling jitter,
+// but don't turn time spent suspended (or a system clock correction) into study.
+const maxStudyGap = 5000
+const maxClockSkew = 1000
+function readStudyClock() {
+  return { monotonic: performance.now(), wall: Date.now() }
+}
+function startStudyClock() {
+  studyClock = readStudyClock()
+  running = true
+}
+function sampleStudyClock() {
+  const now = readStudyClock()
+  const gap = now.monotonic - studyClock.monotonic
+  const wallGap = now.wall - studyClock.wall
+  if (!Number.isFinite(gap) || !Number.isFinite(wallGap) || gap < 0 ||
+      gap > maxStudyGap || Math.abs(wallGap - gap) > maxClockSkew) return false
+  studyClock = now
+  const activeMs = studyRemainder + gap
+  elapsed = Math.min(1800, elapsed + Math.floor(activeMs / 1000))
+  studyRemainder = elapsed === 1800 ? 0 : activeMs % 1000
+  return true
+}
 function checkpoint() {
-  const key = 't' + dayNum(),
+  const key = 't' + dayNum(studyClock?.wall),
     inc = Math.max(0, elapsed - storedElapsed)
   const completedOn = state['d' + day] || 0
   const synced = state['e' + day] || 0
   if (completedOn === sessionCompletedOn && synced > elapsed) {
     // Adopt the later checkpoint without counting another device's seconds as local time.
     elapsed = synced
-    since = Date.now() - elapsed * 1000
+    studyRemainder = 0
   }
   storedElapsed = elapsed
   // An older timer should not reopen a first completion already observed from another tab.
@@ -1363,13 +1387,22 @@ function checkpoint() {
   if (inc) delta[key] = Math.min(86400, (state[key] || 0) + inc)
   if (Object.keys(delta).length) save(delta, sessionCompletedOn)
 }
-function pause() {
-  if (!practice) return
-  if (running) {
-    elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
-    checkpoint()
-  }
+function pause(sample = true) {
+  if (!practice || !running) return
+  if (sample) sampleStudyClock()
   running = false
+  checkpoint()
+  studyClock = null
+}
+function suspendStudyClock() {
+  if (!running) return
+  // Don't accrue an unobserved interval as the page is hidden or suspended.
+  pause(false)
+  const button = $('[data-btn="pause"]')
+  if (button) {
+    button.setAttribute('aria-label', 'Tiếp tục')
+    button.innerHTML = icon('play')
+  }
 }
 function route({ initial = false, oldURL } = {}) {
   chapterStartVersion++
@@ -1571,6 +1604,7 @@ function start() {
   if (!practice) {
     // The latest time can already be synced while a playing clip defers the redraw.
     elapsed = state['e' + day] || 0
+    studyRemainder = 0
     sessionCompletedOn = state['d' + day] || 0
     setMode(
       core.phase(elapsed) === 3 || core.mode(day) === 5
@@ -1589,8 +1623,7 @@ function start() {
     return
   }
   practice = true
-  running = true
-  since = Date.now() - elapsed * 1000
+  startStudyClock()
   sessionDay = day
   write('ting.session', day)
   render({ focus: 'main' })
@@ -1881,10 +1914,7 @@ document.addEventListener('click', (event) => {
     case 'pause':
       if (elapsed === 1800) break
       if (running) pause()
-      else {
-        running = true
-        since = Date.now() - elapsed * 1000
-      }
+      else startStudyClock()
       render()
       break
     case 'stop':
@@ -1935,8 +1965,8 @@ document.addEventListener('click', (event) => {
     case 'sync':
       if (needsLogin) {
         if (running && !localOnly) {
-          elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
-          checkpoint()
+          pause()
+          render()
         }
         if (!savedOnDevice) {
           mergeGuestProgress()
@@ -1958,9 +1988,17 @@ function tick() {
   if (!practice) return
   const before = elapsed
   if (running) {
-    elapsed = Math.max(elapsed, Math.min(1800, Math.floor((Date.now() - since) / 1000)))
-    if (elapsed !== before && (elapsed - storedElapsed >= 15 || elapsed === 1800)) checkpoint()
-    if (elapsed === 1800) running = false
+    if (document.hidden) suspendStudyClock()
+    else if (!sampleStudyClock()) {
+      suspendStudyClock()
+      toast('Đồng hồ đã tạm dừng do gián đoạn. Bấm Tiếp tục khi sẵn sàng.')
+    } else {
+      if (elapsed !== before && (elapsed - storedElapsed >= 15 || elapsed === 1800)) checkpoint()
+      if (elapsed === 1800) {
+        running = false
+        studyClock = null
+      }
+    }
   }
   const phase = core.phase(elapsed)
   // The timer keeps going, but the next stage can wait until the clip or recording ends.
@@ -2039,17 +2077,19 @@ async function init() {
   }, 30000)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      const wasRunning = running
+      suspendStudyClock()
       stop()
       endRecording(true)
       if ($('#recordArea')) modal.close()
-      if (running) {
-        pause()
-        render()
-      }
-    } else if (!document.hidden && !practice) sync(true)
+      if (wasRunning) render()
+    } else if (!practice) sync(true)
   })
-  addEventListener('pagehide', () => {
-    if (running) pause()
+  document.addEventListener('freeze', suspendStudyClock)
+  document.addEventListener('resume', suspendStudyClock)
+  addEventListener('pagehide', suspendStudyClock)
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) suspendStudyClock()
   })
   window.speechSynthesis?.getVoices?.()
   setInterval(tick, 300)
