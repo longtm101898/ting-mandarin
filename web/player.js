@@ -5,9 +5,15 @@ let version = 0,
   active = null
 export function stop() {
   version++
+  const waiting = delay !== null
   clearTimeout(delay)
+  delay = null
   player.onended = player.onerror = null
   player.pause()
+  if (waiting) {
+    player.removeAttribute('src')
+    player.load()
+  }
   window.speechSynthesis?.cancel()
   document.querySelectorAll('.playing').forEach((b) => b.classList.remove('playing'))
   if (active) {
@@ -31,17 +37,21 @@ export function play(ids, button, { speed = 1, gap = 0, fail, finish }) {
   }
   button.classList.add('playing')
   let index = 0
-  function segment() {
+  function segment(wait = 0) {
     if (run !== version) return
     const id = ids[index]
     const row = document.querySelector('[data-sound="' + id + '"]')
-    row?.classList.add('playing')
+    let started = false,
+      loadFailed = false
     const failure = () => {
       if (run !== version) return
       stop()
       fail?.(id)
     }
-    player.onerror = failure
+    player.onerror = () => {
+      if (started) failure()
+      else loadFailed = true
+    }
     player.onended = () => {
       if (run !== version) return
       row?.classList.remove('playing')
@@ -50,13 +60,24 @@ export function play(ids, button, { speed = 1, gap = 0, fail, finish }) {
         finish?.()
         return
       }
-      delay = setTimeout(segment, gap)
+      segment(gap)
     }
+    // Buffer on the same audio element during the listening pause, without a duplicate fetch.
+    player.preload = wait ? 'auto' : 'none'
     player.src = '/voice/' + id + '.mp3'
-    player.defaultPlaybackRate = speed
-    player.playbackRate = speed
-    player.preservesPitch = true
-    player.play().catch(failure)
+    const begin = () => {
+      if (run !== version) return
+      delay = null
+      if (loadFailed) return failure()
+      started = true
+      row?.classList.add('playing')
+      player.defaultPlaybackRate = speed
+      player.playbackRate = speed
+      player.preservesPitch = true
+      player.play().catch(failure)
+    }
+    if (wait) delay = setTimeout(begin, wait)
+    else begin()
   }
   segment()
 }
