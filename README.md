@@ -51,6 +51,8 @@ Cấu hình riêng của môi trường triển khai và dữ liệu học của
 
 Bản Cloudflare phục vụ trang học công khai và lưu tiến độ trên trình duyệt. Chọn **Đăng nhập để đồng bộ** trên từng thiết bị để đồng bộ bài học và sổ tay. Thay đổi đang chờ trên thiết bị được ưu tiên khi trùng mục với dữ liệu D1.
 
+Trong lúc chờ cấu hình Access, thêm ` -- --local-only` vào cuối lệnh build trong `wrangler.jsonc` để chỉ lưu trên thiết bị. Bỏ tùy chọn này khi bật đồng bộ.
+
 1. Chạy `npm ci`, sao chép `wrangler.example.jsonc` thành `wrangler.jsonc` và đăng nhập bằng `npx wrangler login`.
 2. Chạy `npx wrangler d1 create ting-mandarin`, điền `database_id` vào cấu hình rồi chạy `npx wrangler d1 migrations apply DB --remote`.
 3. Trong Cloudflare Zero Trust, bật One-time PIN. Tạo ứng dụng Access loại Self-hosted cho đường dẫn `ting-mandarin.<subdomain>.workers.dev/state`. Tạo chính sách Allow với Emails chỉ gồm địa chỉ của bạn.

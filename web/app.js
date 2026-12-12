@@ -84,8 +84,9 @@ const write = (k, v) => {
   } catch {}
 }
 const cloudflare = document.documentElement.hasAttribute('data-cloudflare')
-let needsLogin = cloudflare && !read('ting.sync', false)
-if (cloudflare && new URLSearchParams(location.search).get('sync') === '1') {
+const localOnly = document.documentElement.dataset.cloudflare === 'local'
+let needsLogin = cloudflare && (localOnly || !read('ting.sync', false))
+if (cloudflare && !localOnly && new URLSearchParams(location.search).get('sync') === '1') {
   needsLogin = false
   history.replaceState(null, '', location.pathname + location.hash)
 }
@@ -141,6 +142,7 @@ function save(changes) {
   sync()
 }
 function syncText() {
+  if (localOnly) return 'Đang lưu trên thiết bị'
   if (needsLogin) return 'Đã lưu trên thiết bị · Đăng nhập để đồng bộ'
   return busy
     ? 'Đang đồng bộ…'
@@ -1322,6 +1324,10 @@ document.addEventListener('click', (event) => {
       modal.close()
       break
     case 'sync':
+      if (localOnly) {
+        toast('Tiến độ được lưu trong trình duyệt trên thiết bị này.')
+        break
+      }
       if (needsLogin) {
         if (running) pause()
         location.assign('/state?login')

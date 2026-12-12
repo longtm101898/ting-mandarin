@@ -33,7 +33,8 @@ if (cloudflare) {
 function addAsset(path, type, data) {
   if (cloudflare) {
     if (path === '/index.html') {
-      data = data.toString().replace('<html lang="vi">', '<html lang="vi" data-cloudflare>')
+      const mode = process.argv.includes('--local-only') ? 'local' : 'sync'
+      data = data.toString().replace('<html lang="vi">', `<html lang="vi" data-cloudflare="${mode}">`)
     }
     fs.writeFileSync('dist/public' + path, data)
     return
