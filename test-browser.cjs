@@ -285,6 +285,154 @@ function gate() {
   return { release, until }
 }
 
+async function testQuiz(browser, host) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  ctx.setDefaultTimeout(6000)
+  try {
+    const page = await ctx.newPage()
+    const initial = { q15: 1, e15: 1500, m20: 20000, m21: 20000 }
+    await page.route('**/state', (r) => r.fulfill({ json: r.request().method() === 'GET' ? initial : { ok: true } }))
+    await page.addInitScript(() => Object.defineProperty(window, 'speechSynthesis', { value: null }))
+    const delayed = gate()
+    await page.route('**/voice/*', async (r) => {
+      await delayed.until
+      await r.fulfill({ status: 503 }).catch(() => {})
+    })
+    await page.goto(host + '/#day-15')
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    await page.locator('[data-btn="start"]').click()
+    const listen = page.locator('.question [data-btn="audio"]')
+    const picks = page.locator('.option:visible')
+    const next = page.locator('[data-btn="advance"]')
+    const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('ting.state')))
+    assert.doesNotMatch(await page.locator('main').innerText(), /Phân biệt 15|Nghe số và giá tiền|Mẹo giao tiếp/)
+    const old = page.waitForRequest('**/voice/*')
+    await listen.click()
+    await old
+    assert.equal(await picks.count(), 0, 'A pending request is not playback')
+    await listen.click()
+    delayed.release()
+    await listen.click()
+    await page.getByText(/Chưa phát được câu này/).waitFor()
+    assert.equal(await picks.count(), 0)
+    const skipped = 'm' + await listen.getAttribute('data-i')
+    await page.locator('[data-btn="skipQuiz"]').press('Enter')
+    await next.press('Enter')
+    await page.unroute('**/voice/*')
+    await listen.click()
+    await picks.first().waitFor()
+    assert.deepEqual((await picks.allInnerTexts()).sort(), ['120', '15', '50'])
+    await picks.first().click()
+    await next.click()
+    assert.match(await page.locator('.result').innerText(), /không tính điểm/)
+    assert.equal((await state()).q15, 1, 'No new grade for a skipped attempt')
+    assert.equal((await state())[skipped], 20000, 'A skipped prompt never changes the mistake deck')
+    await page.locator('.result button').click()
+    for (let i = 0; i < 2; i++) {
+      const id = await listen.getAttribute('data-i')
+      await listen.click()
+      await picks.first().waitFor()
+      const value = id === '20' ? '50' : '15'
+      await page.getByRole('button', { name: value, exact: true }).click()
+      await next.click()
+    }
+    assert.equal((await state()).q15, 2)
+    await page.close()
+    console.log('OK: interrupted, failed and skipped audio cannot earn a score; retry tests 15 vs 50')
+
+    const voice = await ctx.newPage()
+    await voice.addInitScript(() => {
+      localStorage.setItem('ting.deviceVoice', 'true')
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => [{ lang: 'zh-TW' }], cancel() {}, speak(u) { window.utterance = u },
+      } })
+    })
+    await voice.goto(host + '/#day-6')
+    await voice.getByText('Đã đồng bộ với tài khoản').waitFor()
+    await voice.locator('[data-btn="start"]').click()
+    const blocked = await voice.evaluate(() => {
+      const play = () => document.querySelector('.question [data-btn="audio"]').click()
+      for (const error of ['interrupted', 'canceled']) {
+        play()
+        window.utterance.onstart()
+        window.utterance.onerror({ error })
+        window.utterance.onend()
+        if (!document.querySelector('#quizOptions').hidden) return false
+      }
+      play()
+      const stale = window.utterance
+      stale.onstart()
+      document.querySelector('[data-btn="mode"][data-i="1"]').click()
+      document.querySelector('[data-btn="mode"][data-i="2"]').click()
+      stale.onend()
+      return document.querySelector('#quizOptions').hidden
+    })
+    assert.ok(blocked, 'Canceled and superseded utterances cannot unlock a quiz')
+    // Exercise the real page, quiz generator and handlers; synthesize only speech events.
+    const checked = await voice.evaluate(async () => {
+      const rows = (await (await fetch('/course.json')).json()).flatMap((topic) => topic.pairs.flat())
+      const $ = (selector) => document.querySelector(selector)
+      let count = 0
+      for (let d = 1; d <= 180; d++) {
+        await new Promise((resolve) => {
+          window.addEventListener('hashchange', resolve, { once: true })
+          location.hash = 'day-' + d
+        })
+        const ids = [...document.querySelectorAll('.phrases .pair')].map((el) => +el.dataset.sound)
+        $('[data-btn="start"]').click()
+        $('[data-btn="mode"][data-i="2"]').click()
+        for (let n = 0; n < ids.length; n++) {
+          const audio = $('.question [data-btn="audio"]')
+          const id = +audio.dataset.i
+          $('.option')?.click()
+          audio.click()
+          window.utterance.onstart()
+          if (!$('#quizOptions').hidden || window.utterance.text !== rows[id][0]) throw Error('Playback ' + d)
+          window.utterance.onend()
+          const options = [...document.querySelectorAll('.option')]
+          const labels = options.map((el) => el.textContent.trim())
+          const choices = options.map((el) => +el.dataset.i)
+          if ($('#quizOptions').hidden || !ids.includes(id) || !choices.includes(id) ||
+              new Set(labels).size !== 3 || choices.some((i) => Math.floor(i / 8) !== Math.floor(id / 8)) ||
+              (ids.length === 2 && !ids.every((i) => choices.includes(i))) ||
+              (ids.length === 8 && ![20, 21].includes(id) && choices.some((i) => i % 2 !== id % 2)) ||
+              [[19, 21], [59, 61], [177, 179]].some((pair) => pair.every((i) => choices.includes(i)))) {
+            throw Error('Choices for day ' + d + ': ' + labels)
+          }
+          options[choices.indexOf(id)].click()
+          if ($('#scoreVerdict')?.textContent !== 'Đúng rồi!') throw Error('Verdict ' + d)
+          $('[data-btn="advance"]').click()
+          count++
+        }
+        if (JSON.parse(localStorage.getItem('ting.state'))['q' + d] !== ids.length) throw Error('Score ' + d)
+      }
+      return count
+    })
+    assert.equal(checked, 720)
+    await voice.route('**/course.json*', async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      for (const [a, b] of data[0].pairs) {
+        a[2] = 'Một.'
+        b[2] = 'MỘT!'
+      }
+      await route.fulfill({ response, json: data })
+    })
+    await voice.reload()
+    await voice.goto(host + '/#day-1')
+    await voice.getByText('Đã đồng bộ với tài khoản').waitFor()
+    await voice.locator('[data-btn="start"]').click()
+    await voice.locator('[data-btn="mode"][data-i="2"]').click()
+    await voice.getByText(/chưa có đủ lựa chọn/).waitFor()
+    assert.equal(await voice.locator('.option').count(), 0, 'No quiz points from duplicate choices')
+    assert.ok(await voice.locator('[data-btn="skipQuiz"]').isVisible())
+    console.log('OK: all 180 daily and review quizzes require completed playback and use distinct topic choices')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function testResilience(browser, host) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   ctx.setDefaultTimeout(6000)
@@ -567,6 +715,7 @@ async function main() {
     assert.ok((await list.locator('.savedRow').count()) <= 12)
     console.log('OK: lookup adds 24 rows without replacing existing results, and resets after a search')
     await ctx.close()
+    await testQuiz(browser, host)
     await testOptionalSync(browser, host)
     await testListening(browser, host)
     await testVoiceAndMic(browser, host)
