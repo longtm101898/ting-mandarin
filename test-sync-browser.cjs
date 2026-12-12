@@ -327,13 +327,17 @@ async function testPhraseSearch(browser, host) {
     const query = page.getByRole('searchbox', { name: 'Tra câu' })
     const results = page.locator('#lookupRows .savedRow')
     for (const [input, line] of [
-      ['臺北車站', 'Cho hỏi đến ga chính Đài Bắc thế nào?'],
-      ['請問，怎麼去台北車站', 'Cho hỏi đến ga chính Đài Bắc thế nào?'],
-      ['捷運站', 'Ga tàu điện ở đâu?'],
-      ['紅線', 'Đi tuyến đỏ.'],
+      ['火車站', 'Cho hỏi đi đến ga tàu hỏa thế nào?'],
+      ['請問，怎麼去火車站', 'Cho hỏi đi đến ga tàu hỏa thế nào?'],
+      ['地鐵站', 'Ga tàu điện ngầm ở đâu?'],
+      ['di4 tie3 zhan4', 'Ga tàu điện ngầm ở đâu?'],
+      ['三號線', 'Đi tuyến số ba.'],
+      ['廣州', 'Hai vé đi Quảng Châu.'],
+      ['無糖', 'Không đường, cảm ơn.'],
+      ['餐廳', 'Trong nhà hàng.'],
       ['ni3 hao3', 'Xin chào, mời quý khách vào!'],
       ['lv3 you2', 'Bạn đến du lịch à?'],
-      ['ga chinh dai bac', 'Cho hỏi đến ga chính Đài Bắc thế nào?'],
+      ['ga tau hoa', 'Cho hỏi đi đến ga tàu hỏa thế nào?'],
     ]) {
       await query.fill(input)
       await page.getByText(line, { exact: true }).first().waitFor()
@@ -341,14 +345,22 @@ async function testPhraseSearch(browser, host) {
     }
     await query.fill('?!🚉')
     assert.equal(await results.count(), 0)
-    await query.fill('臺北車站')
-    const row = results.filter({ hasText: 'Cho hỏi đến ga chính Đài Bắc thế nào?' }).first()
+    for (const [input, hint] of [
+      ['臺北車站', 'ga chính Đài Bắc'], ['請問，怎麼去台北車站', 'ga chính Đài Bắc'],
+      ['捷運站', 'dìtiězhàn'], ['月臺', 'zhàntái'], ['內用', 'zài zhèlǐ chī'], ['外帶', 'dǎbāo'],
+    ]) {
+      await query.fill(input)
+      assert.equal(await results.count(), 0, 'Recognition notes must not play a different phrase')
+      assert.ok((await page.locator('#lookupCount').innerText()).includes(hint))
+    }
+    await query.fill('火车站')
+    const row = results.filter({ hasText: 'Cho hỏi đi đến ga tàu hỏa thế nào?' }).first()
     await row.getByRole('button', { name: 'Lưu vào sổ tay' }).click()
     await page.getByText('Đã đồng bộ với tài khoản').waitFor()
     await page.evaluate(() => { location.hash = '#book' })
     const book = page.getByRole('searchbox', { name: 'Tìm trong sổ tay' })
-    await book.fill('台北车站')
-    await page.getByText('Cho hỏi đến ga chính Đài Bắc thế nào?', { exact: true }).waitFor()
+    await book.fill('火車站')
+    await page.getByText('Cho hỏi đi đến ga tàu hỏa thế nào?', { exact: true }).waitFor()
     const savedRow = page.locator('#savedList .savedRow').first()
     await savedRow.locator('.listen').click()
     await savedRow.locator('.listen.playing').waitFor()
@@ -375,7 +387,7 @@ async function testNotebookPlayback(browser, host) {
       Object.assign(state, route.request().postDataJSON())
       return route.fulfill({ json: { ok: true } })
     })
-    await page.route('**/voice/82.mp3', async (route) => {
+    await page.route('**/voice/revised/82-*.mp3', async (route) => {
       await stalled
       await route.continue().catch(() => {})
     })
@@ -392,7 +404,7 @@ async function testNotebookPlayback(browser, host) {
     const rows = page.locator('#savedList .savedRow')
     const save = (id) => rows.locator(`[data-btn="save"][data-i="${id}"]`)
     const audio = rows.locator('[data-btn="audio"][data-i="82"]')
-    const pending = page.waitForRequest('**/voice/82.mp3')
+    const pending = page.waitForRequest('**/voice/revised/82-*.mp3')
     await audio.tap()
     await pending
     await search.focus()

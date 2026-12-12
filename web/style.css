@@ -674,7 +674,18 @@ dialog p {
   /* Screen readers need the empty status region before its message arrives. */
   clip-path: inset(50%);
 }
+.aboutLink {
+  display: flex;
+  min-height: var(--touch);
+  color: var(--rust);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .status {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 24px;
   margin: 20px 0;
   text-align: center;
   color: var(--muted);

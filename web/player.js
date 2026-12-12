@@ -1,5 +1,6 @@
 // One audio element keeps the user's playback permission throughout a dialogue.
 const player = new Audio()
+const clipVersions = {/*__TING_AUDIO__*/}
 let version = 0,
   delay = null,
   active = null,
@@ -48,16 +49,19 @@ function start(button) {
   button.classList.add('playing')
   return true
 }
-export function speak(text, button, voice, fallback) {
+export function speak(text, button, voice, fallback, completed) {
   if (!start(button)) return
   narrate({ text, voice }, () => {
     stop()
     fallback()
+  }, () => {
+    stop()
+    if (button.isConnected) completed?.()
   })
 }
 function utterance({ text, voice }) {
   const u = new SpeechSynthesisUtterance(text)
-  u.lang = voice?.lang || 'zh-CN'
+  u.lang = voice?.lang.replaceAll('_', '-') || 'zh-CN'
   if (voice) u.voice = voice
   u.rate = slow ? 0.64 : 0.91
   return u
@@ -79,8 +83,7 @@ function narrate(sample, fail, next) {
     }
     // A canceled or silent utterance must never advance a dialogue.
     u.onend = () => {
-      if (next && !started) return settle(fail)
-      settle(next || stop)
+      settle(started ? next : fail)
     }
     u.onerror = (e) => settle(['interrupted', 'canceled'].includes(e.error) ? stop : fail)
     speechTimer = setTimeout(() => settle(fail), 4500)
@@ -124,7 +127,7 @@ export function play(ids, button, { speech, fail, finish, slowClip }) {
       // Keep the same row, Stop control and listening pause when a clip is missing.
       player.onerror = player.onended = null
       player.pause()
-      narrate(sample, unavailable, ids.length > 1 || finish ? next : undefined)
+      narrate(sample, unavailable, next)
     }
     player.onerror = () => {
       if (run !== version || !player.error) return
@@ -136,7 +139,8 @@ export function play(ids, button, { speech, fail, finish, slowClip }) {
     }
     // Buffer on the same audio element during the listening pause, without a duplicate fetch.
     player.preload = wait ? 'auto' : 'none'
-    player.src = '/voice/' + id + '.mp3'
+    const revision = clipVersions[id]
+    player.src = revision ? `/voice/revised/${id}-${revision}.mp3` : `/voice/${id}.mp3`
     const begin = () => {
       if (run !== version) return
       delay = null

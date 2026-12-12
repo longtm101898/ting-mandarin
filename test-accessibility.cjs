@@ -48,12 +48,22 @@ async function testKeyboard(page, host) {
   await focused('.sheet [data-i="1"][data-btn="audio"]')
   assert.equal(await masked.getAttribute('aria-describedby'), 'pinyin-1')
   await page.locator('#pinyin-1[lang="zh-Latn"]').waitFor()
+  const hear = async () => {
+    assert.equal(await page.locator('[data-btn="choose"]:visible').count(), 0)
+    await press('.question [data-btn="audio"]')
+    await page.locator('[data-btn="choose"]').first().waitFor()
+    await focused('.question [data-btn="audio"]')
+    await page.keyboard.press('Tab')
+    await focused('[data-btn="choose"]')
+  }
   await press('[data-btn="mode"][data-i="2"]')
+  await hear()
   await press('[data-btn="choose"]')
   await focused('[data-btn="advance"][aria-describedby="scoreVerdict scoreMeaning"]')
   await page.keyboard.press('Enter')
   await focused('.question [data-btn="audio"]')
   assert.match(await page.locator('#questionPrompt').textContent(), /2\/2/)
+  await hear()
   await press('[data-btn="choose"]')
   await press('[data-btn="advance"]')
   await focused('.result h2')
@@ -138,7 +148,7 @@ async function testPlayback(page, host) {
 
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  await page.route('**/voice/82.mp3', async (route) => {
+  await page.route('**/voice/revised/82-*.mp3', async (route) => {
     await gate
     await route.fulfill({ status: 503 }).catch(() => {})
   })
@@ -146,8 +156,8 @@ async function testPlayback(page, host) {
   const query = page.getByRole('searchbox', { name: 'Tra câu' })
   await query.waitFor()
   const count = await page.locator('#lookupCount[role="status"]').elementHandle()
-  await query.fill('tai bei che zhan')
-  const pending = page.waitForRequest('**/voice/82.mp3')
+  await query.fill('huo che zhan')
+  const pending = page.waitForRequest('**/voice/revised/82-*.mp3')
   await page.locator('[data-btn="audio"][data-i="82"]').press('Enter')
   await pending
   await query.fill('ni hao')
@@ -159,6 +169,46 @@ async function testPlayback(page, host) {
   assert.equal(await page.evaluate(() => window.spoken), 0)
   assert.equal(await query.evaluate((input) => document.activeElement === input), true)
   console.log('OK: filtering retains the live count and cancels a delayed clip from a removed row')
+}
+
+async function testAbout(page, host) {
+  const open = page.locator('.status a[href="#about"]')
+  const lesson = page.locator('#aboutGuide .primary')
+  const sample = page.locator('#aboutGuide [data-btn="audio"]')
+  const requests = []
+  page.on('request', (r) => requests.push([new URL(r.url()).pathname, r.method()]))
+  await page.route('**/state', (route) => route.fulfill({ json: { resume: 7, e7: 432 } }))
+  await page.goto(host + '/#day-9')
+  await page.locator('.status').getByText('Đã đồng bộ với tài khoản').waitFor()
+  assert.equal(requests.some(([path]) => path === '/about.js'), false)
+  await open.press('Enter')
+  await lesson.waitFor()
+  assert.equal(await page.title(), 'Giới thiệu Tīng')
+  assert.equal(await page.locator('main:focus').count(), 1)
+  assert.equal(await page.locator('nav a').count(), 5)
+  assert.deepEqual(await page.locator('.aboutSteps li span').allTextContents(), ['5 phút', '10 phút', '10 phút', '5 phút'])
+  assert.equal(await page.locator('#aboutGuide [lang="zh-Hans"]').textContent(), '请问，车站在哪里？')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+  const clip = page.waitForResponse('**/voice/4.mp3')
+  await sample.press('Enter')
+  assert.ok((await clip).ok())
+  await lesson.press('Enter')
+  await open.waitFor()
+  assert.equal(new URL(page.url()).hash, '#day-9', 'A specific lesson can differ from the saved checkpoint')
+  await page.locator('[data-btn="profile"]').press('Enter')
+  await page.locator('dialog .aboutLink').press('Enter')
+  await lesson.waitFor()
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  assert.equal(requests.filter(([path]) => path === '/about.js').length, 1)
+  assert.deepEqual(requests.filter(([path]) => path === '/state'), [['/state', 'GET']])
+  await page.reload()
+  await lesson.press('Enter')
+  await page.locator('.hero').waitFor()
+  assert.match(await page.locator('[data-btn="start"]').textContent(), /22:48/)
+  await page.locator('[data-btn="start"]').press('Enter')
+  await page.locator('[role="timer"]').waitFor()
+  assert.equal(await page.locator('main .aboutLink').count(), 0)
+  console.log('OK: lazy About guide, sample audio, keyboard access and lesson return')
 }
 
 async function testEnlargedText(page, host) {
@@ -237,6 +287,7 @@ async function main() {
         await testKeyboard(await ctx.newPage(), host)
         await testPlayback(await ctx.newPage(), host)
         if (width === 390) await testEnlargedText(await ctx.newPage(), host)
+        await testAbout(await ctx.newPage(), host)
       } finally {
         await ctx.close()
       }

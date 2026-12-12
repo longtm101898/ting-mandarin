@@ -1,8 +1,12 @@
 # Tīng · Tiếng Trung mỗi ngày
 
-Luyện nghe và nói tiếng Trung cho người Việt mới bắt đầu. Lộ trình 180 ngày gồm 30 chủ đề du lịch và giao tiếp thường ngày, mỗi ngày 30 phút. Bạn có thể học bằng âm thanh, pinyin và bản dịch tiếng Việt mà không cần tập viết chữ Hán.
+Luyện nghe và nói tiếng Phổ thông (Pǔtōnghuà) dùng ở Trung Quốc đại lục cho người Việt mới bắt đầu. Lộ trình 180 ngày gồm 30 chủ đề du lịch và giao tiếp thường ngày, mỗi ngày 30 phút. Bạn có thể học bằng âm thanh, pinyin và bản dịch tiếng Việt mà không cần tập viết chữ Hán.
 
-Trong **Tra câu** và **Sổ tay**, bạn có thể tìm bằng tiếng Việt, Pinyin có số thanh (ví dụ `ni3 hao3`), hoặc chữ Hán. Các ký tự phồn thể thường gặp trên biển chỉ dẫn như `臺北車站` cũng tìm được câu tương ứng trong bài.
+Trong **Tra câu** và **Sổ tay**, bạn có thể tìm bằng tiếng Việt, Pinyin có số thanh (ví dụ `ni3 hao3`), hoặc chữ Hán. Dữ liệu bài học dùng chữ giản thể. Một số chữ phồn thể như `地鐵站` vẫn tìm được câu có `地铁站`. Trong **Tra câu**, các từ như `捷運站` chỉ hiện gợi ý để nhận biết, không thay đổi câu luyện nghe.
+
+Ví dụ: ngày 9 tập chọn ăn tại chỗ hoặc mang đi, ngày 61 tìm ga tàu điện ngầm và ngày 82 xác nhận sân ga. Số tuyến, cửa ra, giờ tàu và sân ga chỉ dùng để luyện hội thoại, không phải chỉ đường thực tế.
+
+Mặc định, Tīng phát MP3 có sẵn trong bài. Khi chọn **Giọng thiết bị**, Tīng ưu tiên giọng Phổ thông có mã vùng Trung Quốc đại lục (ví dụ `zh-CN`) cho từng câu, nếu có. Các đoạn hội thoại phát liền mạch và lượt **Nghe chủ quán** vẫn dùng MP3.
 
 ## Chạy trên máy
 
@@ -45,7 +49,7 @@ sh compile.sh
 
 - `course.txt`, `goals.txt` và `situations.json` chứa hội thoại, mục tiêu và tình huống thực hành.
 - `web/` chứa giao diện, trình phát và tài nguyên hiển thị. Thông tin giấy phép nằm trong [Manrope](web/Manrope-LICENSE.txt) và [MeloTTS](web/MeloTTS-LICENSE.txt).
-- `clips/` chứa giọng đọc mẫu theo số thứ tự của câu.
+- `clips/` chứa giọng đọc mẫu theo số thứ tự của câu. [Thông tin 14 câu thu lại](clips/mainland.json) gồm nội dung, Pinyin, SHA-256 và nguồn mô hình: [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) (Apache-2.0, 13 câu) và [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) (MIT, câu 269). Âm thanh được tổng hợp ngoại tuyến; không đóng gói mô hình. Bản đọc mới nằm trong `clips/mainland/` và dùng URL riêng theo mã băm. Giữ nguyên bản gốc và ID câu để các tab mở trước khi cập nhật vẫn phát đúng lời thoại cũ.
 - `build.mjs` đóng gói tài nguyên và mã máy chủ vào `dist/server/index.js`.
 
 ## Triển khai

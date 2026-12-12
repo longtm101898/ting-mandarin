@@ -115,7 +115,7 @@ export default {
     const headers = {
       'Content-Type': file.type + (file.type.startsWith('text/') ? '; charset=utf-8' : ''),
       'Cache-Control': audio
-        ? 'private, max-age=604800'
+        ? url.pathname.startsWith('/voice/revised/') ? 'private, max-age=31536000, immutable' : 'private, max-age=604800'
         : versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache',
       ETag: file.etag,
     }
