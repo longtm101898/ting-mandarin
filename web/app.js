@@ -103,9 +103,48 @@ function mergeProgress(stored, queued) {
   for (const key in queued) if (bestChapterKey(key) && stored[key] > queued[key]) result[key] = stored[key]
   return result
 }
+const chapterOutboxKey = /^ting\.chapterOutbox\.(x(?:[1-9]|[12]\d|30))\.([0-8])$/
+function chapterOutbox() {
+  const scores = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i)
+      const match = chapterOutboxKey.exec(storageKey)
+      if (match) scores.push([storageKey, match[1], Number(match[2])])
+    }
+  } catch {}
+  return scores
+}
+function mergeBetterChapters(target, source) {
+  let changed = false
+  for (const key in source) {
+    if (bestChapterKey(key) && source[key] > (target[key] ?? -1)) {
+      target[key] = source[key]
+      changed = true
+    }
+  }
+  return changed
+}
+function collectChapterProgress(includeStored = false) {
+  // Separate keys for each score let stale tabs write their own snapshot without
+  // replacing this browser's higher unsent result.
+  for (const [, key, score] of chapterOutbox()) pending[key] = Math.max(pending[key] ?? -1, score)
+  const storedChanged = includeStored && mergeBetterChapters(state, read('ting.state', {}))
+  return mergeBetterChapters(state, pending) || storedChanged
+}
+function acknowledgeChapterProgress(confirmed) {
+  if (!Object.keys(confirmed).some(bestChapterKey)) return
+  const stored = read('ting.state', {})
+  if (mergeBetterChapters(stored, confirmed)) write('ting.state', stored)
+  for (const [storageKey, key, score] of chapterOutbox()) {
+    // An older acknowledgement cannot delete a higher score from another tab.
+    if ((confirmed[key] ?? -1) >= score) try { localStorage.removeItem(storageKey) } catch {}
+  }
+}
 let pending = read('ting.pending', {}),
   state = mergeProgress(read('ting.state', {}), pending),
   timerBases = read('ting.timerBases', {})
+collectChapterProgress()
 setSlow(read('ting.slow', false))
 let busy = false,
   connected = false,
@@ -184,6 +223,7 @@ function mergeGuestProgress() {
     else timerBases[key] = basis
   }
   state = mergeProgress(read('ting.state', state), pending)
+  collectChapterProgress()
   dates(previous)
 }
 function save(changes, completionAtStart = null) {
@@ -201,8 +241,12 @@ function save(changes, completionAtStart = null) {
         if (/^t\d{5}$/.test(key)) changes[key] = Math.max(changes[key], state[key] || 0)
       }
     }
+  } else collectChapterProgress(true)
+  for (const key in changes) {
+    if (!bestChapterKey(key)) continue
+    if ((state[key] ?? -1) >= changes[key]) delete changes[key]
+    else write('ting.chapterOutbox.' + key + '.' + changes[key], true)
   }
-  for (const key in changes) if (bestChapterKey(key) && (state[key] ?? -1) >= changes[key]) delete changes[key]
   if (!Object.keys(changes).length) return
   Object.assign(state, changes)
   Object.assign(pending, changes)
@@ -270,7 +314,8 @@ function fetchProgress() {
 function reconcileQueuedProgress(remote) {
   let dirty = false
   for (const key in pending) {
-    if ((/^t\d{5}$/.test(key) || bestChapterKey(key)) && pending[key] < remote[key]) {
+    if ((/^t\d{5}$/.test(key) && pending[key] < remote[key]) ||
+        (bestChapterKey(key) && pending[key] <= remote[key])) {
       // Cumulative time and best scores cannot be reduced by an offline snapshot.
       delete pending[key]
       dirty = true
@@ -312,14 +357,21 @@ async function sync(refresh = false) {
   }
   busy = true
   document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
+  const collectFromOtherTabs = () => {
+    if (!collectChapterProgress()) return
+    syncViewPending = true
+    refreshAfterSync()
+  }
   try {
     if (refresh || !hydrated) {
       const remote = await fetchProgress()
       if (cloudflare) write('ting.sync', true)
+      acknowledgeChapterProgress(remote)
+      const chapterChanged = collectChapterProgress()
       reconcileQueuedProgress(remote)
       const previous = state
       const merged = mergeProgress(remote, pending)
-      const changed =
+      const changed = chapterChanged ||
         Object.keys(state).length !== Object.keys(merged).length ||
         Object.keys(merged).some((k) => merged[k] !== state[k])
       state = merged
@@ -335,6 +387,7 @@ async function sync(refresh = false) {
         refreshAfterSync()
       }
     }
+    collectFromOtherTabs()
     const batch = nextProgressBatch()
     if (Object.keys(batch).length) {
       const bases = Object.fromEntries(Object.keys(batch).filter((key) => hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
@@ -342,12 +395,14 @@ async function sync(refresh = false) {
       if (Object.keys(bases).length) headers['X-Ting-Timer-Bases'] = JSON.stringify(bases)
       const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: true })
       if (!response?.ok) throw Error()
+      acknowledgeChapterProgress(batch)
       for (const k in batch) {
         if (pending[k] === batch[k] && timerBases[k] === bases[k]) {
           delete pending[k]
           delete timerBases[k]
         }
       }
+      collectFromOtherTabs()
       writePending()
       if (response?.refresh) retry = retryRefresh = true
       if (Object.keys(pending).length) retry = true
@@ -1711,6 +1766,7 @@ document.addEventListener('click', (event) => {
       if (view !== 'chapter' || !chapterAttempt || chapterAttempt.done) break
       const q = chapterAttempt.questions[chapterAttempt.index]
       if (!q.played || q.choice === undefined) break
+      window.scrollTo(0, 0)
       if (chapterAttempt.index === chapterAttempt.questions.length - 1) {
         const score = chapterAttempt.questions.filter((item) => item.choice === item.answer).length
         chapterAttempt.done = true
@@ -1720,7 +1776,6 @@ document.addEventListener('click', (event) => {
         chapterAttempt.index++
         render({ focus: '#chapterPrompt' })
       }
-      window.scrollTo(0, 0)
       break
     }
     case 'audio':

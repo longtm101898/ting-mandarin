@@ -10,6 +10,123 @@ async function freePort() {
   await new Promise((resolve) => server.close(resolve))
   return port
 }
+async function checkChapterFocus(page, id) {
+  assert.equal(await page.locator(id).evaluate((heading) => {
+    const box = heading.getBoundingClientRect()
+    return document.activeElement === heading && box.top >= -1 &&
+      box.bottom <= Math.min(innerHeight, document.querySelector('nav').getBoundingClientRect().top)
+  }), true, 'The focused chapter heading must be visible above mobile navigation')
+}
+async function testSharedChapterScores(browser, host) {
+  const course = await (await fetch(host + '/course.json')).json()
+  const remote = async () => await (await fetch(host + '/state')).json()
+  const focus = async (page, heading) => {
+    await page.bringToFront()
+    await page.getByText(heading, { exact: true }).waitFor()
+  }
+  async function complete(page, number, correct) {
+    await focus(page, 'Câu 1/8')
+    const chapter = course[number - 1].pairs.flat()
+    for (let i = 0; i < 8; i++) {
+      await page.locator('[data-btn="chapterListen"]').click()
+      const text = await page.evaluate(() => {
+        const u = window.utterance
+        u.onstart()
+        u.onend()
+        return u.text
+      })
+      const id = chapter.findIndex((row) => row[0] === text) + (number - 1) * 8 + (i < 4 ? 0 : 1)
+      await page.locator('[data-btn="chapterChoose"]' +
+        (correct ? '[data-i="' + id + '"]' : ':not([data-i="' + id + '"])')).first().click()
+      await page.locator('[data-btn="chapterAdvance"]').click()
+    }
+    await page.getByText('Đúng ' + (correct ? 8 : 0) + '/8 câu').waitFor()
+  }
+  async function tabs(ctx, number) {
+    const pages = [await ctx.newPage(), await ctx.newPage()]
+    for (const page of pages) {
+      await page.goto(host + '/#chapter-' + number)
+      await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+      await page.getByRole('button', { name: 'Bắt đầu thi' }).click()
+      await page.getByText('Câu 1/8', { exact: true }).waitFor()
+    }
+    return pages
+  }
+  for (const number of [2, 3]) {
+    const ctx = await browser.newContext()
+    try {
+      await ctx.addInitScript(() => {
+        localStorage.setItem('ting.deviceVoice', 'true')
+        window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+        Object.defineProperty(window, 'speechSynthesis', { value: {
+          getVoices: () => [{ lang: 'zh-CN' }], cancel() {}, speak(u) { window.utterance = u },
+        } })
+      })
+      const [winner, stale] = await tabs(ctx, number)
+      const key = 'x' + number
+      const unavailable = (route) => route.abort('internetdisconnected')
+      const waitOffline = (page) => page.getByText('Đang lưu trên thiết bị · Thử đồng bộ lại').waitFor()
+      const waitOnline = async (page) => {
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+      }
+      if (number === 2) {
+        // Neither tab can post. The stale lower result and an unrelated bookmark
+        // both happen while the winning tab has not sent its score.
+        await winner.route('**/state', unavailable)
+        await stale.route('**/state', unavailable)
+        await complete(winner, number, true)
+        await waitOffline(winner)
+        await complete(stale, number, false)
+        await stale.getByText('Điểm tốt nhất: 8/8.').waitFor()
+        await stale.getByRole('link', { name: 'Về ngày 12' }).click()
+        const bookmark = stale.locator('[data-btn="save"]').first()
+        const bookKey = 's' + await bookmark.getAttribute('data-i')
+        await bookmark.click()
+        await waitOffline(stale)
+        assert.deepEqual(await stale.evaluate(([score, book]) => {
+          const pending = JSON.parse(localStorage.getItem('ting.pending'))
+          return [pending[score], pending[book]]
+        }, [key, bookKey]), [8, 1])
+        await winner.close()
+        await stale.unroute('**/state', unavailable)
+        await waitOnline(stale)
+        assert.equal((await remote())[bookKey], 1)
+      } else {
+        // Keep stale tab's 0 in flight while the winner queues 8 on this browser.
+        // The 0 acknowledgement must not erase that higher, still-unsent value.
+        let release, entered
+        const gate = new Promise((resolve) => { release = resolve })
+        const inFlight = new Promise((resolve) => { entered = resolve })
+        await stale.route('**/state', async (route) => {
+          if (route.request().method() === 'POST' && route.request().postDataJSON()[key] === 0) {
+            entered()
+            await gate
+          }
+          await route.continue()
+        })
+        await winner.route('**/state', unavailable)
+        try {
+          await complete(stale, number, false)
+          await inFlight
+          await complete(winner, number, true)
+          await waitOffline(winner)
+          await winner.close()
+        } finally {
+          release()
+        }
+        await stale.getByText('Đã đồng bộ với tài khoản').waitFor()
+        await stale.getByText('Điểm tốt nhất: 8/8.', { exact: true }).waitFor()
+      }
+      assert.equal((await remote())[key], 8, 'The only surviving tab must sync the best score')
+      assert.equal(await stale.evaluate((key) => Object.keys(localStorage)
+        .some((name) => name.startsWith('ting.chapterOutbox.' + key + '.')), key), false)
+    } finally {
+      await ctx.close()
+    }
+  }
+  console.log('OK: stale offline tabs, unrelated writes and lower in-flight acknowledgements preserve the best chapter score')
+}
 async function suite() {
   const port = await freePort(), host = 'http://127.0.0.1:' + port
   const child = spawn(process.execPath, ['dev.mjs', '--port', String(port)], { stdio: 'inherit' })
@@ -74,6 +191,7 @@ async function suite() {
     async function solve(rightCount) {
       for (let i = 0; i < 8; i++) {
         await page.getByText('Câu ' + (i + 1) + '/8', { exact: true }).waitFor()
+        if (i && rightCount) await checkChapterFocus(page, '#chapterPrompt')
         assert.equal(await page.locator('.chapterCard [lang]').count(), 0)
         if (i) assert.equal(await choices.isVisible(), false)
         if (i === 4) assert.equal(await page.getByText('PHẦN 2 · CHỌN CÂU ĐÁP').isVisible(), true)
@@ -103,11 +221,12 @@ async function suite() {
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    await page.evaluate(() => { document.documentElement.style.fontSize = '' })
     const saved = page.waitForResponse((r) => r.url() === host + '/state' && r.request().method() === 'POST')
     await solve(6)
     await saved
     await page.getByText('Đúng 6/8 câu').waitFor()
+    await checkChapterFocus(page, '#chapterResult')
+    await page.evaluate(() => { document.documentElement.style.fontSize = '' })
     assert.equal(await page.locator('.chapterReview li').count(), 2)
     assert.equal(await page.locator('.chapterReview').getByRole('button', { name: 'Nghe câu đáp' }).count(), 2)
     assert.equal(await page.locator('#chapterResult').evaluate((el) => el === document.activeElement), true)
@@ -126,6 +245,8 @@ async function suite() {
     assert.deepEqual(errors, [])
     assert.deepEqual(await (await page.request.get(host + '/state')).json(), { ...initial, x1: 6 })
     console.log('OK: chapter entry points, all 30 topics, timed audio gate, no transcript before submit, result/replay, retake best and independent progress')
+    await page.close()
+    await testSharedChapterScores(browser, host)
   } finally {
     await browser?.close()
     child.kill()
