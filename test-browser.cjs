@@ -225,11 +225,12 @@ async function testResilience(browser, host) {
 }
 
 async function testOptionalSync(browser, host) {
-  const page = await browser.newPage()
-  page.setDefaultTimeout(5000)
+  const context = await browser.newContext()
+  context.setDefaultTimeout(5000)
+  const page = await context.newPage()
   let requests = 0
   const remote = { d1: 20500 }
-  await page.route(host + '/**', async (route) => {
+  await context.route(host + '/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname === '/') {
       const response = await route.fetch()
@@ -248,17 +249,25 @@ async function testOptionalSync(browser, host) {
     return route.fulfill({ json: remote })
   })
   await page.goto(host)
+  const other = await context.newPage()
+  await other.goto(host + '/#day-2')
+  const secondBookmark = other.locator('main [data-btn="save"]').first()
+  const secondId = await secondBookmark.getAttribute('data-i')
   const bookmark = page.locator('main [data-btn="save"]').first()
   const id = await bookmark.getAttribute('data-i')
+  assert.notEqual(id, secondId)
   await bookmark.click()
+  await secondBookmark.click()
+  await other.close()
   await page.reload()
   await page.locator('main [data-btn="save"].saved').first().waitFor()
   assert.equal(requests, 0)
   await page.getByText('Đăng nhập để đồng bộ').click()
   await page.getByText('Đã đồng bộ với tài khoản').waitFor()
   assert.equal(remote['s' + id], 1)
+  assert.equal(remote['s' + secondId], 1)
   assert.match(await page.locator('main .badge').first().innerText(), /NGÀY 02/)
-  await page.close()
+  await context.close()
   console.log('OK: public learning stays local until login, then merges bookmarks with remote progress')
 }
 

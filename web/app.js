@@ -128,6 +128,11 @@ function dates() {
   for (let d = 1; d <= 180; d++) core.mark(d, state['d' + d] || 0)
 }
 function save(changes) {
+  // A second guest tab may have saved other lessons since this page was opened.
+  if (needsLogin) {
+    state = read('ting.state', state)
+    pending = read('ting.pending', pending)
+  }
   Object.assign(state, changes)
   Object.assign(pending, changes)
   write('ting.state', state)
