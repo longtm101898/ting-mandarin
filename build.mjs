@@ -36,6 +36,18 @@ for (let id = 0; id < nAudio; id++) {
   if (data.length < 950) throw Error('Bad speech clip ' + id)
   addAsset('/voice/' + id + '.mp3', 'audio/mpeg', data)
 }
+// Progress and bookmarks use fixed IDs. Reject drift between replaced clips
+// and transcripts, and only invalidate the MP3s that were actually replaced.
+const revisions = JSON.parse(fs.readFileSync('clips/mainland.json', 'utf8')).clips
+const phrases = [...topics.flatMap((topic) => topic.pairs.flat()), null, null, null, null, ...situations.extra]
+const clipVersions = {}
+for (const [id, { text, pinyin, sha256 }] of Object.entries(revisions)) {
+  const file = assets['/voice/' + id + '.mp3']
+  const hash = file && Buffer.from(file.etag.slice(1, -1), 'base64url').toString('hex')
+  if (phrases[id]?.[0] !== text || phrases[id]?.[1] !== pinyin || hash !== sha256)
+    throw Error('Check audio and transcript for clip ' + id)
+  clipVersions[id] = sha256.slice(0, 16)
+}
 addAsset('/situations.json', 'application/json', Buffer.from(JSON.stringify(situations)))
 for (const f of fs.readdirSync('web')) {
   let type = {
@@ -48,7 +60,10 @@ for (const f of fs.readdirSync('web')) {
     wasm: 'application/wasm',
     txt: 'text/plain',
   }[f.split('.').at(-1)]
-  addAsset('/' + f, type, fs.readFileSync('web/' + f))
+  let data = fs.readFileSync('web/' + f)
+  if (f === 'player.js')
+    data = Buffer.from(data.toString().replace('{/*__TING_AUDIO__*/}', JSON.stringify(clipVersions)))
+  addAsset('/' + f, type, data)
 }
 addAsset('/course.json', 'application/json', Buffer.from(JSON.stringify(topics)))
 // All startup references in one release use the same fingerprint. A rebuild with

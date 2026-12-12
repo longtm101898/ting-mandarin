@@ -26,9 +26,9 @@
       "Tôi muốn một phần cơm chiên."
     ],
     [
-      "外带，谢谢",
-      "Wàidài, xièxie.",
-      "Mang đi, cảm ơn."
+      "请帮我打包",
+      "Qǐng bāng wǒ dǎbāo.",
+      "Gói mang đi giúp tôi."
     ],
     [
       "不用加蛋",
@@ -48,7 +48,7 @@
     [
       "给您三百块",
       "Gěi nín sānbǎi kuài.",
-      "Gửi anh 300 đồng."
+      "Gửi anh 300 tệ."
     ],
     [
       "你要去哪里",
@@ -56,13 +56,13 @@
       "Bạn muốn đi đâu?"
     ],
     [
-      "一张去台中的票",
-      "Yì zhāng qù Táizhōng de piào.",
-      "Một vé đi Đài Trung."
+      "一张去广州的票",
+      "Yì zhāng qù Guǎngzhōu de piào.",
+      "Một vé đi Quảng Châu."
     ],
     [
-      "来回票，谢谢",
-      "Láihuípiào, xièxie.",
+      "往返票，谢谢",
+      "Wǎngfǎnpiào, xièxie.",
       "Vé khứ hồi, cảm ơn."
     ],
     [
@@ -126,9 +126,9 @@
       "Hay đấy, đi bằng gì?"
     ],
     [
-      "坐捷运吧",
-      "Zuò jiéyùn ba.",
-      "Đi tàu điện nhé."
+      "坐地铁吧",
+      "Zuò dìtiě ba.",
+      "Đi tàu điện ngầm nhé."
     ]
   ],
   "scenes": [
@@ -167,7 +167,7 @@
     },
     {
       "title": "Ăn ở chợ đêm",
-      "where": "Chợ đêm Nhiêu Hà",
+      "where": "Quầy đồ ăn ở chợ đêm",
       "role": "Chủ quán",
       "art": "food",
       "topics": [
@@ -230,7 +230,7 @@
     },
     {
       "title": "Hỏi đường đi tàu",
-      "where": "Ga tàu điện",
+      "where": "Ga tàu điện ngầm · Tuyến giả định",
       "role": "Nhân viên nhà ga",
       "art": "train",
       "topics": [
@@ -286,8 +286,8 @@
       ]
     },
     {
-      "title": "Mua vé đi Đài Trung",
-      "where": "Ga chính Đài Bắc",
+      "title": "Mua vé đi Quảng Châu",
+      "where": "Quầy vé tàu hỏa",
       "role": "Nhân viên bán vé",
       "art": "ticket",
       "topics": [
@@ -313,6 +313,10 @@
         [
           109,
           110
+        ],
+        [
+          111,
+          71
         ]
       ]
     },
@@ -406,7 +410,7 @@
     },
     {
       "title": "Chụp ảnh phố cổ",
-      "where": "Phố cổ Đạm Thủy",
+      "where": "Một góc phố cổ",
       "role": "Người bạn mới",
       "art": "camera",
       "topics": [
@@ -470,7 +474,7 @@
     },
     {
       "title": "Đổi kế hoạch khi mưa",
-      "where": "Một ngày ở Đài Bắc",
+      "where": "Một ngày mưa",
       "role": "Bạn đồng hành",
       "art": "rain",
       "topics": [

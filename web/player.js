@@ -1,5 +1,6 @@
 // One audio element keeps the user's playback permission throughout a dialogue.
 const player = new Audio()
+const clipVersions = {/*__TING_AUDIO__*/}
 let version = 0,
   delay = null,
   active = null,
@@ -52,7 +53,7 @@ export function speak(text, button, voice, fallback) {
   if (!start(button)) return
   const run = version
   const u = new SpeechSynthesisUtterance(text)
-  u.lang = voice?.lang || 'zh-CN'
+  u.lang = voice?.lang.replaceAll('_', '-') || 'zh-CN'
   if (voice) u.voice = voice
   u.rate = slow ? 0.64 : 0.91
   // Some engines deliver callbacks after cancel(), or never start at all.
@@ -109,7 +110,8 @@ export function play(ids, button, { fail, finish, slowClip }) {
     }
     // Buffer on the same audio element during the listening pause, without a duplicate fetch.
     player.preload = wait ? 'auto' : 'none'
-    player.src = '/voice/' + id + '.mp3'
+    const revision = clipVersions[id]
+    player.src = '/voice/' + id + '.mp3' + (revision ? '?v=' + revision : '')
     const begin = () => {
       if (run !== version) return
       delay = null

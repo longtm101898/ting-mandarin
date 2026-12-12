@@ -1,0 +1,117 @@
+{
+  "renderer": "sherpa-onnx 1.12.39",
+  "models": {
+    "Kokoro-82M-v1.1-zh": {
+      "source": "https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+      "license": "Apache-2.0",
+      "conversion_source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2",
+      "conversion_sha256": "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c"
+    },
+    "MeloTTS-Chinese": {
+      "source": "https://huggingface.co/myshell-ai/MeloTTS-Chinese",
+      "license": "MIT",
+      "conversion_source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2",
+      "conversion_sha256": "e58351ed7149f290a54534538badd4077cdbe6fddc964b24d0bee870415d1514"
+    }
+  },
+  "clips": {
+    "12": {
+      "text": "在这里吃还是打包",
+      "pinyin": "Zài zhèlǐ chī háishi dǎbāo?",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 3,
+      "sha256": "405dc906c888512154349f9400d335b6978056900d9f1ce045768e958352807d"
+    },
+    "13": {
+      "text": "在这里吃",
+      "pinyin": "Zài zhèlǐ chī.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 3,
+      "sha256": "52147fb21be528dc5c0d05a41e4245c215c5e6a601dd45a3252f3fbb8c62fd4d"
+    },
+    "80": {
+      "text": "地铁站在哪里",
+      "pinyin": "Dìtiězhàn zài nǎlǐ?",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "44b3115d4bca76b7d10c9ab34c6f4093be929fa0693853d0af735d37a8da2a70"
+    },
+    "82": {
+      "text": "请问，怎么去火车站",
+      "pinyin": "Qǐngwèn, zěnme qù huǒchēzhàn?",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "55ead5eb7bc5e0c047dc9edff2a1a64c256e762eb362fa3ec96b40098692f1d5"
+    },
+    "83": {
+      "text": "坐三号线",
+      "pinyin": "Zuò sān hào xiàn.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "4096508c7f61143ef95b6f557ac02b9085b25939fa94f3c724ea5cb9877f3841"
+    },
+    "105": {
+      "text": "两张去广州的票",
+      "pinyin": "Liǎng zhāng qù Guǎngzhōu de piào.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "0d5296a711d7a194c3585b60b65b69efad99d352e8a245d613073c796ab492ee"
+    },
+    "106": {
+      "text": "单程还是往返",
+      "pinyin": "Dānchéng háishi wǎngfǎn?",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 3,
+      "sha256": "fbc891d0e8fc7150931f3661c0bbe9c1763e9e43c5dd76c2958f49d2ce2aa5c9"
+    },
+    "110": {
+      "text": "在几号站台上车",
+      "pinyin": "Zài jǐ hào zhàntái shàng chē?",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "7eaef0e7ce71a7f6bfa0fc9d5c9ad7348e848eba3f301058c4ea8325acdb2a68"
+    },
+    "111": {
+      "text": "二号站台",
+      "pinyin": "Èr hào zhàntái.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "846984649b6455a7670a64a901bc58ee7cabffbef3b8a6e290ddb81caa056798"
+    },
+    "209": {
+      "text": "我去了深圳",
+      "pinyin": "Wǒ qù le Shēnzhèn.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 3,
+      "sha256": "8569f0d9a9e28fa898a5504ae6aacc2547cc4d19a3cbe594341b070527964dae"
+    },
+    "249": {
+      "text": "请帮我打包",
+      "pinyin": "Qǐng bāng wǒ dǎbāo.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 3,
+      "sha256": "13cf0088c4201c45d45506a2902fe16f026e36844e0231cea1721622f69932ad"
+    },
+    "255": {
+      "text": "一张去广州的票",
+      "pinyin": "Yì zhāng qù Guǎngzhōu de piào.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "f2e8686226596204702f1012b8c4514353e7b4ddaff5c333304be8221d969a96"
+    },
+    "256": {
+      "text": "往返票，谢谢",
+      "pinyin": "Wǎngfǎnpiào, xièxie.",
+      "model": "Kokoro-82M-v1.1-zh",
+      "sid": 10,
+      "sha256": "8737cc4cd1cb3bfd64f2b576ca1b6c0eac38bc2b43902ac8c893fb40451b5d39"
+    },
+    "269": {
+      "text": "坐地铁吧",
+      "pinyin": "Zuò dìtiě ba.",
+      "model": "MeloTTS-Chinese",
+      "sid": 0,
+      "sha256": "34aa6879967920ff98d8f4163c17928033e212ba11a6b9bcae91f6247ac44d52"
+    }
+  }
+}

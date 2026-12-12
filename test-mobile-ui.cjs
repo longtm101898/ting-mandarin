@@ -109,8 +109,8 @@ async function mobile(browser, host, width) {
 
     await openView(page, host, 'lookup', '.lookupText')
     await solidContrast(page, '.lookupText', 3, true)
-    await page.locator('.lookupText').fill('臺北車站')
-    await page.getByText('Cho hỏi đến ga chính Đài Bắc thế nào?', { exact: true }).first().waitFor()
+    await page.locator('.lookupText').fill('火車站')
+    await page.getByText('Cho hỏi đi đến ga tàu hỏa thế nào?', { exact: true }).first().waitFor()
     await target(by('sample'), 'lookup practice')
     await noOverflow(page, width + ' lookup')
 
