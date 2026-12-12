@@ -91,7 +91,9 @@ let busy = false,
   connected = false,
   retry = false,
   hydrated = false,
-  loading = true
+  loading = true,
+  progressReady = false,
+  syncRenderTimer
 let course,
   core,
   lines,
@@ -131,6 +133,31 @@ function syncText() {
       ? 'Đã đồng bộ với tài khoản'
       : 'Đang lưu trên thiết bị · Thử đồng bộ lại'
 }
+function refreshAfterSync() {
+  clearTimeout(syncRenderTimer)
+  if (loading || practice || modal.open || studying || document.activeElement?.matches('input,select')) return
+  if (document.querySelector('.playing')) {
+    // Wait for the current clip or dialogue; replacing its buttons would stop playback.
+    syncRenderTimer = setTimeout(refreshAfterSync, 200)
+    return
+  }
+  if (view === 'home') {
+    if (!location.hash.startsWith('#day-')) day = resumeDay()
+    elapsed = state['e' + day] || 0
+  }
+  render()
+}
+async function fetchProgress() {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 9000)
+  try {
+    const response = await fetch('/state', { cache: 'no-store', signal: controller.signal })
+    if (!response.ok) throw Error()
+    return await response.json()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
 async function sync(refresh = false) {
   if (busy) {
     retry = true
@@ -140,20 +167,17 @@ async function sync(refresh = false) {
   document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
   try {
     if (refresh || !hydrated) {
-      const r = await fetch('/state', { cache: 'no-store', signal: AbortSignal.timeout?.(9000) })
-      if (!r.ok) throw Error()
-      const remote = await r.json()
-      state = { ...remote, ...pending }
+      const remote = await fetchProgress()
+      const merged = { ...remote, ...pending }
+      const changed =
+        Object.keys(state).length !== Object.keys(merged).length ||
+        Object.keys(merged).some((k) => merged[k] !== state[k])
+      state = merged
       hydrated = true
-      write('ting.state', state)
-      if (core) dates()
-      if (!loading && !practice && !modal.open && !studying && !document.activeElement?.matches('input,select')) {
-        if (view === 'home' && !location.hash.startsWith('#day-')) {
-          day = resumeDay()
-          elapsed = state['e' + day] || 0
-        }
-        if (view === 'home') elapsed = state['e' + day] || 0
-        render()
+      if (changed) {
+        write('ting.state', state)
+        if (core) dates()
+        refreshAfterSync()
       }
     }
     const batch = Object.fromEntries(Object.entries(pending).slice(0, 500))
@@ -199,7 +223,7 @@ let situations = [],
   showQuestion = false,
   topicFilter = '',
   term = '',
-  showAll = false,
+  lookupLimit = 12,
   recordOnly = false,
   missedDeck = false
 const cue = (id) => lines[id]
@@ -240,9 +264,9 @@ function phraseLink(i) {
   const s = situations.findIndex((s) => s.turns.some((turn) => turn.includes(i)))
   return `<a class="link" href="#talk-${s + 1}">${situations[s].title}</a>`
 }
-function quickLookup() {
+function lookupMatches() {
   const query = fold(term)
-  const ids = lines
+  return lines
     .map((_, i) => i)
     .filter(
       (i) =>
@@ -252,8 +276,14 @@ function quickLookup() {
           fold(lines[i][1] + lines[i][2]).includes(query) ||
           (i < 240 && fold(course[Math.floor(i / 8)].title).includes(query))),
     )
-  const top = ids.slice(0, showAll ? ids.length : 12)
-  return `<p class="muted sub">${ids.length ? ids.length + ' câu phù hợp' : 'Không tìm thấy. Thử “tàu”, “cà phê” hoặc “duoshao”.'}</p>${top.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')}${ids.length > top.length ? '<button class="outline full sub" data-btn="moreLines">Xem tất cả</button>' : ''}`
+}
+function lookupRows(ids) {
+  return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
+}
+const lookupCount = (count) => count ? `${Math.min(count, lookupLimit)}/${count} câu phù hợp` : 'Không tìm thấy. Thử “tàu”, “cà phê” hoặc “duoshao”.'
+function quickLookup() {
+  const ids = lookupMatches()
+  return `<p class="muted sub" id="lookupCount" role="status">${lookupCount(ids.length)}</p><div id="lookupRows">${lookupRows(ids.slice(0, lookupLimit))}</div>${ids.length > lookupLimit ? '<button class="outline full sub" data-btn="moreLines">Xem thêm</button>' : ''}`
 }
 function travelHome() {
   const n = situations.filter((s, i) => state['c' + i]).length
@@ -337,7 +367,7 @@ main.addEventListener('input', (e) => {
   if (e.target.matches('.lookupText')) term = e.target.value
   else if (e.target.id === 'topicFilter') topicFilter = e.target.value
   else return
-  showAll = false
+  lookupLimit = 12
   $('#found').innerHTML = quickLookup()
 })
 
@@ -724,6 +754,7 @@ main.addEventListener('input', (e) => {
   }
 })
 function render() {
+  clearTimeout(syncRenderTimer)
   stop()
   header()
   main.innerHTML =
@@ -776,7 +807,7 @@ function route() {
     showQuestion = false
     term = ''
     topicFilter = ''
-    showAll = false
+    lookupLimit = 12
   }
   if (hash === 'mistakes') {
     view = 'book'
@@ -925,7 +956,9 @@ function profile() {
   )
 }
 function start() {
-  if (!practice)
+  if (!practice) {
+    // The latest time can already be synced while a playing clip defers the redraw.
+    elapsed = state['e' + day] || 0
     setMode(
       core.phase(elapsed) === 3 || core.mode(day) === 5
         ? 2
@@ -933,6 +966,7 @@ function start() {
           ? 1
           : 0,
     )
+  }
   storedElapsed = elapsed
   if (elapsed >= 1800) {
     practice = true
@@ -949,9 +983,14 @@ function start() {
   render()
   window.scrollTo(0, 0)
 }
+const progressActions = new Set(['start', 'save', 'finish', 'remove', 'confirm', 'nextTurn', 'choose', 'again', 'known'])
 document.addEventListener('click', (event) => {
   const btn = event.target.closest('[data-btn]')
   if (!btn) return
+  if (!progressReady && !hydrated && progressActions.has(btn.dataset.btn)) {
+    toast('Đang tải tiến độ. Bạn vẫn có thể nghe câu mẫu.')
+    return
+  }
   const i = Number(btn.dataset.i)
   switch (btn.dataset.btn) {
     case 'sequence':
@@ -962,10 +1001,17 @@ document.addEventListener('click', (event) => {
       write('ting.deviceVoice', useDevice)
       profile()
       break
-    case 'moreLines':
-      showAll = true
-      $('#found').innerHTML = quickLookup()
+    case 'moreLines': {
+      const ids = lookupMatches(), start = lookupLimit
+      const next = ids.slice(start, start + 24)
+      const rows = $('#lookupRows')
+      rows.insertAdjacentHTML('beforeend', lookupRows(next))
+      lookupLimit += next.length
+      $('#lookupCount').textContent = lookupCount(ids.length)
+      rows.children[start]?.querySelector('.listen')?.focus({ preventScroll: true })
+      if (lookupLimit >= ids.length) btn.remove()
       break
+    }
     case 'prompt':
       showQuestion = true
       render()
@@ -1221,7 +1267,10 @@ function tick() {
   }
 }
 async function init() {
-  const progress = Promise.race([sync(true), new Promise((resolve) => setTimeout(resolve, 2600))])
+  const initialProgress = sync(true).finally(() => {
+    progressReady = true
+  })
+  const progress = Promise.race([initialProgress, new Promise((resolve) => setTimeout(resolve, 2600))])
   const [data, wasm, scenarios] = await Promise.all([
     fetch('/course.json').then((r) => r.json()),
     fetch('/course.wasm')
@@ -1238,7 +1287,13 @@ async function init() {
     ...scenarios.extra,
   ]
   dates()
-  await progress
+  // Direct links can render and play audio without waiting for account progress.
+  // Writes wait for the first sync attempt; the progress-led views wait up to 2.6 s.
+  const hash = location.hash.slice(1)
+  const direct = /^(day|talk)-([1-9]\d{0,2})$/.exec(hash)
+  const fixedRoute = ['map', 'talk', 'lookup'].includes(hash) ||
+    (direct && +direct[2] <= (direct[1] === 'day' ? 180 : situations.length))
+  if (!fixedRoute) await progress
   loading = false
   route()
   window.addEventListener('hashchange', route)
