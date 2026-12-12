@@ -2,6 +2,8 @@
 
 Luyện nghe và nói tiếng Trung cho người Việt mới bắt đầu. Lộ trình 180 ngày gồm 30 chủ đề du lịch và giao tiếp thường ngày, mỗi ngày 30 phút. Bạn có thể học bằng âm thanh, pinyin và bản dịch tiếng Việt mà không cần tập viết chữ Hán.
 
+Trong **Tra câu** và **Sổ tay**, bạn có thể tìm bằng tiếng Việt, Pinyin có số thanh (ví dụ `ni3 hao3`), hoặc chữ Hán. Các ký tự phồn thể thường gặp trên biển chỉ dẫn như `臺北車站` cũng tìm được câu tương ứng trong bài.
+
 ## Chạy trên máy
 
 Dùng Node.js 24 và npm. Dự án đã có sẵn WebAssembly và 270 đoạn âm thanh, không cần cài thêm thư viện.
@@ -25,7 +27,10 @@ node test.mjs
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node test-browser.cjs
+node test-sync-browser.cjs
 ```
+
+Có thể dùng `npx playwright install webkit` và đặt `TING_BROWSER=webkit` để chạy hai bộ kiểm thử trên WebKit.
 
 Để sửa phần Rust trong `src/lib.rs`, cài Rust qua rustup rồi chạy các lệnh sau để kiểm thử và biên dịch lại `web/course.wasm`.
 
@@ -49,7 +54,7 @@ Cấu hình riêng của môi trường triển khai và dữ liệu học của
 
 ### Cloudflare Workers và D1
 
-Bản Cloudflare phục vụ trang học công khai và lưu tiến độ trên trình duyệt. Chọn **Đăng nhập để đồng bộ** trên từng thiết bị để đồng bộ bài học và sổ tay. Thay đổi đang chờ trên thiết bị được ưu tiên khi trùng mục với dữ liệu D1.
+Bản Cloudflare phục vụ trang học công khai và lưu tiến độ trên trình duyệt. Chọn **Đăng nhập để đồng bộ** trên từng thiết bị để đồng bộ bài học và sổ tay. Các thay đổi đang chờ thường được ưu tiên; đồng hồ và tổng thời gian không lùi vì bản ghi cũ, và một bộ đếm từ trước khi hoàn thành không mở lại bài đã hoàn thành ở thiết bị khác.
 
 Trong lúc chờ cấu hình Access, thêm ` -- --local-only` vào cuối lệnh build trong `wrangler.jsonc` để chỉ lưu trên thiết bị. Bỏ tùy chọn này khi bật đồng bộ.
 

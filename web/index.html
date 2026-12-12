@@ -5,19 +5,20 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#faf9f6" />
     <title>Tīng — Tiếng Trung mỗi ngày</title>
-    <link rel="icon" href="/logo.svg" />
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="modulepreload" href="/player.js" />
-    <link rel="modulepreload" href="/scene-art.js" />
-    <link rel="preload" href="/course.json" as="fetch" crossorigin />
-    <link rel="preload" href="/course.wasm" as="fetch" crossorigin />
-    <link rel="preload" href="/situations.json" as="fetch" crossorigin />
-    <script src="/app.js" type="module"></script>
+    <link rel="modulepreload" href="/app.js?v=__TING_RELEASE__" fetchpriority="high" />
+    <link rel="icon" href="/logo.svg?v=__TING_RELEASE__" />
+    <link rel="stylesheet" href="/style.css?v=__TING_RELEASE__" />
+    <link rel="modulepreload" href="/player.js?v=__TING_RELEASE__" />
+    <link rel="modulepreload" href="/scene-art.js?v=__TING_RELEASE__" />
+    <link rel="preload" href="/course.json?v=__TING_RELEASE__" as="fetch" crossorigin />
+    <link rel="preload" href="/course.wasm?v=__TING_RELEASE__" as="fetch" crossorigin />
+    <link rel="preload" href="/situations.json?v=__TING_RELEASE__" as="fetch" crossorigin />
+    <script src="/app.js?v=__TING_RELEASE__" type="module" fetchpriority="high"></script>
   </head>
   <body>
     <header>
       <div class="wrap bar">
-        <a class="logo" href="#home"><img src="logo.svg" alt="" />Tīng</a>
+        <a class="logo" href="#home"><img src="/logo.svg?v=__TING_RELEASE__" alt="" />Tīng</a>
         <nav></nav>
         <div class="end" id="profile"></div>
       </div>

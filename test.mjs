@@ -4,23 +4,25 @@ import assert from 'node:assert/strict'
 import worker from './dist/server/index.js'
 const db = new DatabaseSync(':memory:')
 db.exec(fs.readFileSync('drizzle/0000_learning.sql', 'utf8'))
+const batches = []
 const DB = {
   prepare(sql) {
     const stmt = db.prepare(sql)
     return {
       bind(...params) {
-        return { exec: () => stmt.run(...params), all: () => ({ results: stmt.all(...params) }) }
+        return { key: params[1], exec: () => stmt.run(...params), all: () => ({ results: stmt.all(...params) }) }
       },
     }
   },
   batch(rows) {
-    rows.forEach((q) => q.exec())
+    batches.push(rows.map(({ key }) => key))
+    return rows.map((query) => ({ meta: query.exec() }))
   },
 }
-const request = (id, v) =>
+const request = (id, v, bases) =>
   worker.fetch(
     new Request('https://example.test/state', {
-      headers: { 'content-type': 'application/json', 'x-ting': '1', 'oai-authenticated-user-id': id },
+      headers: { 'content-type': 'application/json', 'x-ting': '1', 'oai-authenticated-user-id': id, ...(bases && { 'x-ting-timer-bases': JSON.stringify(bases) }) },
       method: v ? 'POST' : 'GET',
       body: v ? JSON.stringify(v) : undefined,
     }),
@@ -32,6 +34,30 @@ assert.equal((await request('a', { d180: 20800, s0: 1, e25: 128 })).status, 200)
 await request('a', { s0: 0, e25: 156 })
 assert.deepEqual(await (await request('a')).json(), { s0: 0, d180: 20800, e25: 156 })
 assert.deepEqual(await (await request('b')).json(), {})
+await request('timer-test', { e1: 850, t20800: 500 })
+await request('timer-test', { e1: 120, t20800: 10 })
+await request('timer-test', { e1: 0 })
+assert.deepEqual(await (await request('timer-test')).json(), { e1: 850, t20800: 500 })
+await request('timer-test', { e1: 0, d1: 20800, resume: 0 })
+assert.deepEqual(await (await request('timer-test')).json(), { e1: 0, d1: 20800, resume: 0, t20800: 500 })
+await request('timer-test', { e1: 40, resume: 1 })
+assert.equal((await (await request('timer-test')).json()).e1, 40, 'A new review after completion can start its own timer')
+await request('timer-test', { e1: 850 })
+await request('timer-test', { d1: 20800, e1: 55, resume: 1 })
+assert.equal((await (await request('timer-test')).json()).e1, 55, 'An offline completion and a new review can arrive together')
+await request('timer-test', { resume: 2 })
+const staleTimer = await request('timer-test', { e1: 900, resume: 1, t20800: 510 }, { e1: 0 })
+assert.deepEqual(await staleTimer.json(), { ok: true, refresh: true })
+assert.deepEqual(await (await request('timer-test')).json(), { e1: 55, d1: 20800, resume: 2, t20800: 510 })
+assert.equal((await request('timer-test', { e1: 70 }, { e2: 20800 })).status, 400)
+assert.deepEqual(await (await request('timer-test', { e1: 70, resume: 1 }, { e1: 20800 })).json(), { ok: true })
+assert.equal((await (await request('timer-test')).json()).e1, 70)
+await request('bulk', { e1: 850 })
+const beforeBulk = batches.length
+const bulk = { e1: 0, ...Object.fromEntries(Array.from({ length: 80 }, (_, index) => ['s' + index, 1])), d1: 20800 }
+assert.equal((await request('bulk', bulk)).status, 200)
+assert.ok(batches.slice(beforeBulk).some((batch) => batch.includes('e1') && batch.includes('d1')))
+assert.equal((await (await request('bulk')).json()).e1, 0)
 const get = (f, options) => worker.fetch(new Request('https://example.test/' + f, options), {})
 for (const path of ['', 'app.js', 'course.json', 'course.wasm', 'taipei.webp', 'voice/0.mp3']) {
   const response = await get(path)
@@ -49,6 +75,28 @@ for (const path of ['', 'app.js', 'course.json', 'course.wasm', 'taipei.webp', '
 }
 assert.equal((await request('a')).headers.get('cache-control'), 'no-store')
 console.log('OK: static asset revalidation, HEAD and private progress')
+const html = await (await get('')).text()
+const version = /\/app\.js\?v=([A-Za-z0-9_-]{43})"/.exec(html)?.[1]
+assert.ok(version)
+assert.ok(!html.includes('__TING_RELEASE__'))
+for (const path of ['app.js', 'player.js', 'scene-art.js', 'style.css', 'logo.svg', 'taipei.webp', 'taipei-small.webp', 'course.json', 'course.wasm', 'situations.json', 'manrope-latin-wght-normal.woff2']) {
+  const canonical = await get(path + '?v=' + version)
+  assert.equal(canonical.headers.get('cache-control'), 'private, max-age=31536000, immutable')
+  assert.equal(canonical.headers.get('etag'), (await get(path)).headers.get('etag'))
+  assert.equal((await get(path + '?v=stale')).headers.get('cache-control'), 'private, no-cache')
+  assert.equal((await get(path)).headers.get('cache-control'), 'private, no-cache')
+}
+const heroBytes = +(await get('taipei.webp?v=' + version)).headers.get('content-length')
+const smallHeroBytes = +(await get('taipei-small.webp?v=' + version)).headers.get('content-length')
+assert.ok(smallHeroBytes > 0 && smallHeroBytes <= heroBytes * 0.5)
+assert.equal((await get('?v=' + version)).headers.get('cache-control'), 'private, no-cache')
+assert.equal((await get('voice/0.mp3?v=' + version)).headers.get('cache-control'), 'private, max-age=604800')
+const client = await (await get('app.js?v=' + version)).text()
+for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wasm', 'situations.json']) {
+  assert.ok(client.includes(dependency + '?v=' + version) && html.includes(dependency + '?v=' + version), dependency)
+}
+assert.ok(client.includes("fetch('/state',"))
+console.log('OK: release-matched static URLs are immutable; HTML, state, audio and older URLs keep their existing policies')
 const data = await (await get('course.json')).json()
 const {
   instance: { exports: core },
@@ -72,6 +120,7 @@ assert.equal((await request('a', { resume: 181 })).status, 400)
 assert.equal((await request('a', { r240: 1 })).status, 400)
 assert.equal((await request('a', { t20500: 86401 })).status, 400)
 assert.equal((await request('a', { t20500: 700, resume: 28, r239: 205011 })).status, 200)
+assert.equal((await request('a', { t20500: 120 })).status, 200)
 assert.deepEqual(await (await request('a')).json(), {
   s0: 0,
   d180: 20800,

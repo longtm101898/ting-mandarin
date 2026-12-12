@@ -26,19 +26,7 @@ if (topics.length !== 30) throw Error('Missing topic')
 const situations = JSON.parse(fs.readFileSync('situations.json', 'utf8'))
 const assets = {}
 const cloudflare = process.argv.includes('--cloudflare')
-if (cloudflare) {
-  fs.rmSync('dist/public', { recursive: true, force: true })
-  fs.mkdirSync('dist/public/voice', { recursive: true })
-}
 function addAsset(path, type, data) {
-  if (cloudflare) {
-    if (path === '/index.html') {
-      const mode = process.argv.includes('--local-only') ? 'local' : 'sync'
-      data = data.toString().replace('<html lang="vi">', `<html lang="vi" data-cloudflare="${mode}">`)
-    }
-    fs.writeFileSync('dist/public' + path, data)
-    return
-  }
   const etag = '"' + createHash('sha256').update(data).digest('base64url') + '"'
   assets[path] = { type, etag, size: data.length, base64: data.toString('base64') }
 }
@@ -63,7 +51,42 @@ for (const f of fs.readdirSync('web')) {
   addAsset('/' + f, type, fs.readFileSync('web/' + f))
 }
 addAsset('/course.json', 'application/json', Buffer.from(JSON.stringify(topics)))
-if (cloudflare) process.exit(0)
+// All startup references in one release use the same fingerprint. A rebuild with
+// the same web and lesson inputs keeps URLs stable, regardless of file mtimes.
+const webPaths = Object.keys(assets).filter((path) => !path.startsWith('/voice/')).sort()
+const assetVersion = createHash('sha256')
+  .update(JSON.stringify(webPaths.map((path) => [path, assets[path].etag])))
+  .digest('base64url')
+const releasePath = '/release-' + assetVersion
+for (const path of webPaths) {
+  const file = assets[path]
+  if (!['text/html', 'text/css', 'text/javascript'].includes(file.type)) continue
+  const source = Buffer.from(file.base64, 'base64').toString('utf8')
+  let content = cloudflare
+    ? source.replace(/(?:\.\/|\/)([\w.-]+)\?v=__TING_RELEASE__/g, (_, name) => releasePath + '/' + name)
+    : source.replaceAll('__TING_RELEASE__', assetVersion)
+  if (cloudflare && path === '/index.html') {
+    const mode = process.argv.includes('--local-only') ? 'local' : 'sync'
+    content = content.replace('<html lang="vi">', `<html lang="vi" data-cloudflare="${mode}">`)
+  }
+  if (content !== source) addAsset(path, file.type, Buffer.from(content))
+}
+if (cloudflare) {
+  // Exact versioned paths let the static assets router attach an immutable cache
+  // policy without applying it to unversioned assets, HTML, or account progress.
+  fs.rmSync('dist/public', { recursive: true, force: true })
+  fs.mkdirSync('dist/public/voice', { recursive: true })
+  fs.mkdirSync('dist/public' + releasePath, { recursive: true })
+  for (const [path, file] of Object.entries(assets)) {
+    const data = Buffer.from(file.base64, 'base64')
+    fs.writeFileSync('dist/public' + path, data)
+    if (!['audio/mpeg', 'text/html', 'text/plain'].includes(file.type)) {
+      fs.writeFileSync('dist/public' + releasePath + path, data)
+    }
+  }
+  fs.writeFileSync('dist/public/_headers', releasePath + '/*\n  Cache-Control: private, max-age=31536000, immutable\n')
+  process.exit(0)
+}
 fs.mkdirSync('dist/server', { recursive: true })
 if (fs.existsSync('.openai/hosting.json')) {
   fs.mkdirSync('dist/.openai', { recursive: true })
@@ -74,5 +97,5 @@ if (fs.existsSync('.openai/hosting.json')) {
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true })
 fs.writeFileSync(
   'dist/server/index.js',
-  'const assets=' + JSON.stringify(assets) + ';\n' + fs.readFileSync('worker.js', 'utf8'),
+  'const assetVersion=' + JSON.stringify(assetVersion) + ';\nconst assets=' + JSON.stringify(assets) + ';\n' + fs.readFileSync('worker.js', 'utf8'),
 )
