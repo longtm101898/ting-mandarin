@@ -1012,6 +1012,8 @@ function render({ keepMode = false, focus } = {}) {
           : view === 'book'
             ? bookView()
             : mapView()) + `<div class="status"><button data-sync data-btn="sync">${syncText()}</button></div>`
+  if (view === 'talk' && situations[scene]?.art === 'tea' && walk.length === situations[scene].turns.length)
+    attachTeaPractice(situations[scene].turns)
   if ($('.search')) $('.search').value = bookFilter
   if ($('.lookupText')) {
     $('.lookupText').value = term
@@ -1561,6 +1563,27 @@ function tick() {
   } else if (before !== elapsed && $('#time')) {
     $('#time').textContent = clock()
     $('.timerline div').style.width = elapsed / 18 + '%'
+  }
+}
+// Keep the optional counter out of listening prompts and the normal lesson bundle.
+function attachTeaPractice(turns) {
+  const order = walk.map(([, reply], index) => reply === turns[index][2] ? 1 : 0)
+  const panel = document.createElement('details')
+  panel.id = 'teaPractice'
+  panel.innerHTML = '<summary>Tập gọi trà bằng một câu</summary><div role="status">Đang mở quầy trà…</div>'
+  $('.sceneResult').after(panel)
+  panel.ontoggle = async () => {
+    if (!panel.open) return
+    try {
+      const { mount } = await import('./tea-practice.js?v=__TING_RELEASE__')
+      // The learner can close, repeat or leave while the module loads.
+      if (!panel.isConnected || !panel.open || !panel.ontoggle) return
+      mount(panel.lastElementChild, order)
+      panel.ontoggle = null
+    } catch {
+      if (panel.isConnected && panel.open)
+        panel.lastElementChild.textContent = 'Chưa mở được quầy trà. Bạn vẫn có thể nghe lại đoạn hội thoại.'
+    }
   }
 }
 async function init() {
