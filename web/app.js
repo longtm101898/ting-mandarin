@@ -68,6 +68,8 @@ const notes = [
 ]
 const pad = (n) => String(n).padStart(2, '0')
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
+const bestChapterKey = (key) => /^x(?:[1-9]|[12]\d|30)$/.test(key)
+const chapterRoute = (hash) => Number(/^chapter-([1-9]|[12]\d|30)$/.exec(hash)?.[1]) || 0
 function dayNum() {
   return Math.floor((Date.now() + 25200000) / 86400000)
 }
@@ -96,9 +98,53 @@ if (cloudflare && !localOnly && new URLSearchParams(location.search).get('sync')
   history.replaceState(null, '', location.pathname + location.hash)
 }
 let useDevice = read('ting.deviceVoice', false)
+function mergeProgress(stored, queued) {
+  const result = { ...stored, ...queued }
+  for (const key in queued) if (bestChapterKey(key) && stored[key] > queued[key]) result[key] = stored[key]
+  return result
+}
+const chapterOutboxKey = /^ting\.chapterOutbox\.(x(?:[1-9]|[12]\d|30))\.([0-8])$/
+function chapterOutbox() {
+  const scores = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i)
+      const match = chapterOutboxKey.exec(storageKey)
+      if (match) scores.push([storageKey, match[1], Number(match[2])])
+    }
+  } catch {}
+  return scores
+}
+function mergeBetterChapters(target, source) {
+  let changed = false
+  for (const key in source) {
+    if (bestChapterKey(key) && source[key] > (target[key] ?? -1)) {
+      target[key] = source[key]
+      changed = true
+    }
+  }
+  return changed
+}
+function collectChapterProgress(includeStored = false) {
+  // Separate keys for each score let stale tabs write their own snapshot without
+  // replacing this browser's higher unsent result.
+  for (const [, key, score] of chapterOutbox()) pending[key] = Math.max(pending[key] ?? -1, score)
+  const storedChanged = includeStored && mergeBetterChapters(state, read('ting.state', {}))
+  return mergeBetterChapters(state, pending) || storedChanged
+}
+function acknowledgeChapterProgress(confirmed) {
+  if (!Object.keys(confirmed).some(bestChapterKey)) return
+  const stored = read('ting.state', {})
+  if (mergeBetterChapters(stored, confirmed)) write('ting.state', stored)
+  for (const [storageKey, key, score] of chapterOutbox()) {
+    // An older acknowledgement cannot delete a higher score from another tab.
+    if ((confirmed[key] ?? -1) >= score) try { localStorage.removeItem(storageKey) } catch {}
+  }
+}
 let pending = read('ting.pending', {}),
-  state = { ...read('ting.state', {}), ...pending },
+  state = mergeProgress(read('ting.state', {}), pending),
   timerBases = read('ting.timerBases', {})
+collectChapterProgress()
 setSlow(read('ting.slow', false))
 let busy = false,
   connected = false,
@@ -172,11 +218,12 @@ function mergeGuestProgress() {
   timerBases = read('ting.timerBases', timerBases)
   // Preserve only this tab's unsaved edits when merging changes from other tabs.
   for (const [key, [value, basis]] of memoryOnlyProgress) {
-    pending[key] = value
+    pending[key] = bestChapterKey(key) ? Math.max(value, pending[key] ?? 0) : value
     if (basis === undefined) delete timerBases[key]
     else timerBases[key] = basis
   }
-  state = { ...read('ting.state', state), ...pending }
+  state = mergeProgress(read('ting.state', state), pending)
+  collectChapterProgress()
   dates(previous)
 }
 function save(changes, completionAtStart = null) {
@@ -194,7 +241,13 @@ function save(changes, completionAtStart = null) {
         if (/^t\d{5}$/.test(key)) changes[key] = Math.max(changes[key], state[key] || 0)
       }
     }
+  } else collectChapterProgress(true)
+  for (const key in changes) {
+    if (!bestChapterKey(key)) continue
+    if ((state[key] ?? -1) >= changes[key]) delete changes[key]
+    else write('ting.chapterOutbox.' + key + '.' + changes[key], true)
   }
+  if (!Object.keys(changes).length) return
   Object.assign(state, changes)
   Object.assign(pending, changes)
   write('ting.state', state)
@@ -219,7 +272,8 @@ function syncText() {
 }
 function refreshAfterSync() {
   clearTimeout(syncRenderTimer)
-  if (!syncViewPending || loading || practice || modal.open || studying || document.activeElement?.matches('input,select')) return
+  if (!syncViewPending || loading || practice || modal.open || studying ||
+      (view === 'chapter' && chapterAttempt && !chapterAttempt.done) || document.activeElement?.matches('input,select')) return
   if (document.querySelector('.playing')) {
     // Wait for the current clip or dialogue; replacing its buttons would stop playback.
     syncRenderTimer = setTimeout(refreshAfterSync, 200)
@@ -260,8 +314,9 @@ function fetchProgress() {
 function reconcileQueuedProgress(remote) {
   let dirty = false
   for (const key in pending) {
-    if (/^t\d{5}$/.test(key) && pending[key] < remote[key]) {
-      // Totals are cumulative, so an older offline snapshot must not reduce them.
+    if ((/^t\d{5}$/.test(key) && pending[key] < remote[key]) ||
+        (bestChapterKey(key) && pending[key] <= remote[key])) {
+      // Cumulative time and best scores cannot be reduced by an offline snapshot.
       delete pending[key]
       dirty = true
       continue
@@ -302,14 +357,21 @@ async function sync(refresh = false) {
   }
   busy = true
   document.querySelectorAll('[data-sync]').forEach((el) => (el.textContent = syncText()))
+  const collectFromOtherTabs = () => {
+    if (!collectChapterProgress()) return
+    syncViewPending = true
+    refreshAfterSync()
+  }
   try {
     if (refresh || !hydrated) {
       const remote = await fetchProgress()
       if (cloudflare) write('ting.sync', true)
+      acknowledgeChapterProgress(remote)
+      const chapterChanged = collectChapterProgress()
       reconcileQueuedProgress(remote)
       const previous = state
-      const merged = { ...remote, ...pending }
-      const changed =
+      const merged = mergeProgress(remote, pending)
+      const changed = chapterChanged ||
         Object.keys(state).length !== Object.keys(merged).length ||
         Object.keys(merged).some((k) => merged[k] !== state[k])
       state = merged
@@ -325,6 +387,7 @@ async function sync(refresh = false) {
         refreshAfterSync()
       }
     }
+    collectFromOtherTabs()
     const batch = nextProgressBatch()
     if (Object.keys(batch).length) {
       const bases = Object.fromEntries(Object.keys(batch).filter((key) => hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
@@ -332,12 +395,14 @@ async function sync(refresh = false) {
       if (Object.keys(bases).length) headers['X-Ting-Timer-Bases'] = JSON.stringify(bases)
       const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: true })
       if (!response?.ok) throw Error()
+      acknowledgeChapterProgress(batch)
       for (const k in batch) {
         if (pending[k] === batch[k] && timerBases[k] === bases[k]) {
           delete pending[k]
           delete timerBases[k]
         }
       }
+      collectFromOtherTabs()
       writePending()
       if (response?.refresh) retry = retryRefresh = true
       if (Object.keys(pending).length) retry = true
@@ -898,12 +963,107 @@ function home() {
   // Do not leave the normal lesson's transcript visible or accessible during the turn.
   if (market) return hero + marketPanel()
   return `${hero}
+ ${k === 5 ? `<section class="chapterCallout"><p><b>Cuối chủ đề</b> · 8 câu, không giới hạn thời gian</p><div>${chapterLink(core.topic(day) + 1)}</div></section>` : ''}
  <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div>${toolsBar()}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
  ${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
  <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
  <div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>
  <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo" aria-haspopup="dialog">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish" aria-haspopup="dialog">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
  <aside class="stack">${stats()}${mistakeBanner()}${dueBanner()}${timeline()}</aside></div>`
+}
+let chapterNumber = 0, chapterAttempt
+const chapterEnd = (number) => number * 6
+const chapterKey = (number) => 'x' + number
+function chapterLink(number, style = 'outline', extra = '') {
+  const score = state[chapterKey(number)]
+  return `<a class="${style}" href="#chapter-${number}"${extra}>${icon('ear')}Thi cuối chủ đề</a>${score === undefined ? '' : `<span class="small chapterBest">Tốt nhất: ${score}/8</span>`}`
+}
+function chapterView() {
+  const end = chapterEnd(chapterNumber)
+  const title = course[chapterNumber - 1].title
+  const best = state[chapterKey(chapterNumber)]
+  const attempt = chapterAttempt
+  const head = `<div class="chapterShell">
+  <div class="chapterNav"><a class="link" href="#day-${end}">Về ngày ${end}</a><a class="link" href="#map">Lộ trình</a></div>
+  <div class="chapterHead"><p class="label">CHỦ ĐỀ ${pad(chapterNumber)} · NGÀY ${end - 5}–${end}</p>
+    <h1>Thi cuối chủ đề</h1><p class="chapterTitle">${title}</p></div>`
+  if (!attempt) return head + `<section class="card chapterCard">
+    <h2>Nghe hiểu và chọn câu đáp</h2>
+    <p>8 câu: 4 câu nghe hiểu, 4 câu chọn lời đáp trong hội thoại đã học. Không giới hạn thời gian, không cần đọc hay viết chữ Hán.</p>
+    <p class="small sub">Bài thi không chấm phần nói và không khóa bài tiếp theo.${best === undefined ? '' : ` Điểm tốt nhất: ${best}/8.`}</p>
+    <button class="primary" data-btn="chapterStart">${icon('play')}Bắt đầu thi</button></section></div>`
+  if (attempt.done) {
+    const missed = attempt.questions.filter((q) => q.choice !== q.answer)
+    const score = attempt.questions.length - missed.length
+    return head + `<section class="card chapterCard chapterResult">
+      <p class="label">KẾT QUẢ</p><h2 tabindex="-1" id="chapterResult">Đúng ${score}/8 câu</h2>
+      <p class="small">Điểm tốt nhất: ${Math.max(best ?? 0, score)}/8.</p>
+      ${missed.length ? `<h3>Nghe lại câu cần ôn</h3>
+      <ol class="chapterReview">${missed.map((q) => `<li><div>
+        <p lang="zh-Latn">${cue(q.id)[1]}</p><p>${cue(q.id)[2]}</p>
+        ${q.answer !== q.id ? `<p><b>Câu đáp:</b> <span lang="zh-Latn">${cue(q.answer)[1]}</span> · ${cue(q.answer)[2]}</p>` : ''}
+        <div class="chapterNav"><button class="outline" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
+        ${q.answer !== q.id ? `<button class="outline" data-btn="audio" data-i="${q.answer}">${icon('sound')}Nghe câu đáp</button>` : ''}</div>
+        </div></li>`).join('')}</ol>` : '<p class="sub">Thử nói thành tiếng câu đáp mà không nhìn lời mẫu nhé.</p>'}
+      <div class="chapterNav"><button class="primary" data-btn="chapterStart">${icon('replay')}Thi lại</button>
+      <a class="outline" href="${end < 180 ? '#day-' + (end + 1) : '#map'}">${end < 180 ? 'Học ngày ' + (end + 1) : 'Về lộ trình'}</a></div>
+      </section></div>`
+  }
+  const q = attempt.questions[attempt.index]
+  return head + `<section class="card chapterCard">
+    <div class="chapterCue"><p class="label">PHẦN ${attempt.index < 4 ? '1 · NGHE HIỂU' : '2 · CHỌN CÂU ĐÁP'}</p>
+    <span class="small">Câu ${attempt.index + 1}/8</span></div>
+    <h2 id="chapterPrompt" tabindex="-1">${q.prompt}</h2>
+    <div class="chapterNav"><button class="primary" data-btn="chapterListen" aria-describedby="chapterPrompt chapterStatus">${icon('sound')}${q.played ? 'Nghe lại' : 'Nghe câu'}</button>${speedButton('outline')}</div>
+    <p id="chapterStatus" class="small sub" role="status">${q.played ? 'Chọn một đáp án rồi tiếp tục.' : 'Nghe hết câu để mở lựa chọn.'}</p>
+    <div id="chapterChoices" role="group" aria-label="Chọn đáp án" ${q.played ? '' : 'hidden'}>
+      ${q.picks.map(([id, label]) => `<button class="option" aria-pressed="${q.choice === id}" data-btn="chapterChoose" data-i="${id}">${label}</button>`).join('')}
+      <button class="primary chapterAdvance" ${q.choice === undefined ? 'disabled' : ''} data-btn="chapterAdvance">${attempt.index === 7 ? 'Nộp bài' : 'Câu tiếp theo'}</button>
+    </div>
+    <p class="small sub">Có thể nghe lại. Đáp án hiện sau khi nộp cả bài.</p>
+  </section></div>`
+}
+let chapterModule, chapterStartVersion = 0
+async function startChapterExam(button) {
+  const run = ++chapterStartVersion
+  button.disabled = true
+  try {
+    chapterModule ??= import('./chapter-exam.js?v=__TING_RELEASE__')
+    const { chapterQuestions } = await chapterModule
+    if (run !== chapterStartVersion || view !== 'chapter') return
+    const questions = chapterQuestions(chapterNumber - 1, lines, listeningQuestion, shuffle)
+    if (!questions.length) throw Error('Incomplete chapter question set')
+    chapterAttempt = { number: chapterNumber, questions, index: 0, done: false }
+    render({ focus: '#chapterPrompt' })
+  } catch {
+    chapterModule = null
+    if (run === chapterStartVersion && view === 'chapter') {
+      const retry = $('[data-btn="chapterStart"]')
+      if (retry) retry.disabled = false
+      toast('Chưa tải được câu hỏi. Thử lại nhé.')
+    }
+  }
+}
+function listenForChapter(button) {
+  const attempt = chapterAttempt
+  const q = attempt?.questions[attempt.index]
+  if (!q || attempt.done) return
+  const current = () => view === 'chapter' && attempt === chapterAttempt &&
+    attempt.questions[attempt.index] === q && button.isConnected && !document.hidden
+  playSequence([q.id], button, {
+    finish() {
+      if (!current()) return
+      q.played = true
+      button.innerHTML = icon('sound') + 'Nghe lại'
+      $('#chapterChoices').hidden = false
+      $('#chapterStatus').textContent = 'Chọn một đáp án rồi tiếp tục.'
+    },
+    fail() {
+      if (current()) $('#chapterStatus').textContent = q.played
+        ? 'Chưa phát lại được. Bạn vẫn có thể trả lời.'
+        : 'Chưa nghe được câu này. Thử lại hoặc về bài học. Lượt chưa nộp không tính điểm.'
+    },
+  })
 }
 function mapView() {
   return `<h1 class="routeTitle">Lộ trình 180 ngày</h1><div class="tabs" role="group" aria-label="Tháng học">${stages.map((s, i) => `<button data-btn="month" data-i="${i}" aria-pressed="${month === i}" class="${month === i ? 'selected' : ''}">Tháng ${i + 1}</button>`).join('')}</div>
@@ -919,7 +1079,7 @@ function mapView() {
          const n = start + j
          return `<a class="${state['d' + n] ? 'done' : core.next() === n ? 'active' : ''}" href="#day-${n}" ${core.next() === n ? 'aria-current="step"' : ''} aria-label="Ngày ${pad(n)}${state['d' + n] ? ', đã hoàn thành' : ''}">${pad(n)}${state['d' + n] ? icon('check') : icon(j === 4 ? 'chat' : j === 5 ? 'list' : 'sound')}</a>`
        },
-     ).join('')}</div></div>`
+     ).join('')}</div><div class="chapterMapLink">${chapterLink(core.topic(start) + 1)}</div></div>`
    })
    .join('')}</div>`
 }
@@ -1167,7 +1327,7 @@ function render({ keepMode = false, focus } = {}) {
   shownPhase = phase
   if (market && (practice || day !== market.lesson)) market = null
   header()
-  const pages = { home, map: mapView, talk: speakView, book: bookView, bar: historyView, about: aboutView }
+  const pages = { home, map: mapView, talk: speakView, book: bookView, bar: historyView, about: aboutView, chapter: chapterView }
   main.innerHTML = pages[view]() +
     `<div class="status"><button data-sync data-btn="sync">${syncText()}</button>${aboutLink()}</div>`
   if (view === 'talk' && situations[scene]?.art === 'tea' && walk.length === situations[scene].turns.length)
@@ -1212,6 +1372,7 @@ function pause() {
   running = false
 }
 function route({ initial = false, oldURL } = {}) {
+  chapterStartVersion++
   market = null
   clearTimeout(toastTimer)
   $('#toast').textContent = ''
@@ -1226,7 +1387,9 @@ function route({ initial = false, oldURL } = {}) {
     // A direct lesson can be different from today's saved checkpoint.
     aboutLesson = view === 'home' && oldURL && new URL(oldURL).hash.startsWith('#day-') ? '#day-' + day : '#home'
   }
-  view = ['map', 'book', 'bar', 'about'].includes(hash) ? hash : 'home'
+  chapterNumber = chapterRoute(hash)
+  if (chapterNumber && chapterAttempt?.number !== chapterNumber) chapterAttempt = null
+  view = chapterNumber ? 'chapter' : ['map', 'book', 'bar', 'about'].includes(hash) ? hash : 'home'
   studying = false
   bookFilter = ''
   onlyDue = false
@@ -1249,7 +1412,7 @@ function route({ initial = false, oldURL } = {}) {
     view = 'book'
     startDeck(true)
   }
-  const requested = hash.startsWith('day-') ? Number(hash.split('-')[1]) : 0
+  const requested = chapterNumber ? chapterEnd(chapterNumber) : hash.startsWith('day-') ? Number(hash.split('-')[1]) : 0
   day = Number.isInteger(requested) && requested >= 1 && requested <= 180 ? requested : resumeDay()
   month = Math.floor((day - 1) / 30)
   elapsed = state['e' + day] || 0
@@ -1279,7 +1442,7 @@ function finish() {
   window.scrollTo(0, 0)
   openDialog(
     review ? 'Đã ôn lại ngày ' + day : 'Hoàn thành ngày ' + day + '!',
-    `<p>Bạn đã hoàn thành <b>${core.count(0, 180)}/180 ngày</b>. ${core.next() ? 'Bạn có thể nghỉ tại đây hoặc học tiếp.' : 'Bạn đã đi hết lộ trình. Hãy ôn lại những câu đã lưu.'}</p><div class="spread"><button class="outline" data-btn="close">Đóng</button><button data-btn="next" class="primary">${core.next() ? 'Học ngày ' + core.next() : 'Mở sổ tay'}</button></div>`,
+    `<p>Bạn đã hoàn thành <b>${core.count(0, 180)}/180 ngày</b>. ${core.next() ? 'Bạn có thể nghỉ tại đây hoặc học tiếp.' : 'Bạn đã đi hết lộ trình. Hãy ôn lại những câu đã lưu.'}</p>${core.mode(day) === 5 ? `<div class="chapterCallout"><p>Ôn lại chủ đề với 8 câu nghe. Bài thi không bắt buộc.</p><div>${chapterLink(core.topic(day) + 1)}</div></div>` : ''}<div class="spread"><button class="outline" data-btn="close">Đóng</button><button data-btn="next" class="primary">${core.next() ? 'Học ngày ' + core.next() : 'Mở sổ tay'}</button></div>`,
   )
 }
 let recorder = null,
@@ -1584,6 +1747,37 @@ document.addEventListener('click', (event) => {
       if (location.hash === '#review' || location.hash === '#mistakes') location.hash = 'book'
       else render()
       break
+    case 'chapterStart':
+      if (view === 'chapter') startChapterExam(btn)
+      break
+    case 'chapterListen':
+      if (view === 'chapter') listenForChapter(btn)
+      break
+    case 'chapterChoose': {
+      if (view !== 'chapter' || !chapterAttempt || chapterAttempt.done) break
+      const q = chapterAttempt.questions[chapterAttempt.index]
+      if (!q.played || !q.picks.some(([id]) => id === i)) break
+      q.choice = i
+      main.querySelectorAll('[data-btn="chapterChoose"]').forEach((b) => b.setAttribute('aria-pressed', b === btn))
+      $('[data-btn="chapterAdvance"]').disabled = false
+      break
+    }
+    case 'chapterAdvance': {
+      if (view !== 'chapter' || !chapterAttempt || chapterAttempt.done) break
+      const q = chapterAttempt.questions[chapterAttempt.index]
+      if (!q.played || q.choice === undefined) break
+      window.scrollTo(0, 0)
+      if (chapterAttempt.index === chapterAttempt.questions.length - 1) {
+        const score = chapterAttempt.questions.filter((item) => item.choice === item.answer).length
+        chapterAttempt.done = true
+        save({ [chapterKey(chapterNumber)]: score })
+        render({ focus: '#chapterResult' })
+      } else {
+        chapterAttempt.index++
+        render({ focus: '#chapterPrompt' })
+      }
+      break
+    }
     case 'audio':
       if (btn.closest('.question')) listenForQuiz(btn)
       else playSequence([i], btn)
@@ -1823,7 +2017,7 @@ async function init() {
   // Writes wait for the first sync attempt; the progress-led views wait up to 2.6 s.
   const hash = location.hash.slice(1)
   const direct = /^(day|talk)-([1-9]\d{0,2})$/.exec(hash)
-  const fixedRoute = ['map', 'talk', 'lookup', 'about'].includes(hash) ||
+  const fixedRoute = chapterRoute(hash) || ['map', 'talk', 'lookup', 'about'].includes(hash) ||
     (direct && +direct[2] <= (direct[1] === 'day' ? 180 : situations.length))
   if (!fixedRoute) await progress
   loading = false
