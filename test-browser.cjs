@@ -127,6 +127,122 @@ async function testListening(browser, host) {
   }
 }
 
+async function testMarketTurn(browser, host) {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  })
+  ctx.setDefaultTimeout(6500)
+  try {
+    const page = await ctx.newPage()
+    const errors = [], assets = [], progress = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.endsWith('/market-art.js')) assets.push(url)
+      if (url.pathname === '/state') progress.push(request.method())
+    })
+    const remote = { resume: 9, e9: 120, q9: 1, s12: 1 }
+    await page.route('**/state', (route) => route.fulfill({ json: remote }))
+    await page.addInitScript(() => {
+      window.clips = []
+      window.Audio = new Proxy(window.Audio, {
+        construct(target, args) {
+          const el = new target(...args)
+          el.addEventListener('ended', () => window.clips.push(new URL(el.currentSrc).pathname))
+          return el
+        },
+      })
+    })
+    const press = (name) => page.locator(`[data-btn="market${name}"]`).press('Enter')
+    const heard = (id) => page.waitForFunction((id) => window.clips.includes('/voice/' + id + '.mp3'), id)
+    const panel = page.locator('.market')
+    const picture = panel.getByRole('checkbox', { name: 'Hiện minh họa' })
+    const start = page.locator('[data-btn="start"]')
+    await page.goto(host)
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    const saved = await page.evaluate(() => JSON.stringify(localStorage))
+    assert.equal(await page.locator('.phrases').isVisible(), true)
+    await press('Open')
+    await heard(12)
+    assert.equal(await panel.getByRole('status').count(), 1)
+    assert.equal(await page.locator('.phrases').count(), 0)
+    assert.equal(await panel.locator('[lang]:visible, .marketChoices, #marketPicture').count(), 0)
+    await picture.uncheck()
+    await press('Choices')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.btn), 'marketReply')
+    await page.keyboard.press('Enter')
+    await heard(13)
+    assert.equal(assets.length, 0, 'No art before a reply or in text mode')
+    const outcome = await panel.innerText()
+    assert.match(outcome, /khay/)
+    assert.match(outcome, /Nèiyòng\./)
+    const loading = gate()
+    await page.route('**/market-art.js*', async (route) => {
+      await loading.until
+      await route.continue()
+    })
+    await picture.check()
+    await picture.uncheck()
+    await picture.check()
+    loading.release()
+    const art = page.locator('#marketPicture svg')
+    await art.waitFor()
+    assert.equal(await panel.innerText(), outcome)
+    assert.equal(await art.locator('.stallServe').evaluate((el) => getComputedStyle(el).animationName), 'none')
+    assert.equal(await panel.locator('.playing').count(), 0, 'Toggling art does not replay audio')
+    for (const [id, line, result] of [
+      [249, 'Wàidài, xièxie.', 'hộp'],
+      [251, 'Zài lái yì bēi chá.', 'ly trà'],
+      [15, 'Bú yòng le, xièxie.', 'phiếu gọi món'],
+    ]) {
+      await press(id === 251 ? 'Preview' : 'Retry')
+      if (id === 251) await heard(14)
+      assert.equal(await panel.locator('[lang]:visible, .marketChoices, #marketPicture').count(), 0)
+      await press('Choices')
+      await page.locator(`[data-btn="marketReply"][data-i="${id}"]`).tap()
+      await heard(id)
+      assert.equal(await panel.locator('[lang="zh-Latn"]').innerText(), line)
+      assert.ok((await page.locator('#marketOutcome').innerText()).includes(result))
+      assert.equal(await art.isVisible(), true)
+    }
+    assert.match(await panel.innerText(), /Xem trước ngày 10/)
+    assert.equal(await page.evaluate(() => location.hash), '')
+    assert.match(await start.innerText(), /Học tiếp · 28:00/)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.btn), 'marketOpen')
+    assert.equal(await page.locator('.phrases').isVisible(), true)
+    assert.equal(assets.length, 1)
+    assert.deepEqual(progress, ['GET'])
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), saved)
+
+    await page.goto(host + '/#day-10')
+    await page.getByText('NGÀY 10 / 180').waitFor()
+    await page.route('**/voice/14.mp3', (route) => route.abort())
+    await press('Open')
+    await page.getByText(/Chưa phát được câu hỏi/).waitFor()
+    await press('Hint')
+    assert.match(await panel.innerText(), /Hái yào bié de ma\?/)
+    assert.equal(await panel.locator('.marketChoices').count(), 0)
+    await press('Choices')
+    await page.keyboard.press('Enter')
+    remote.e10 = 300
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.getByText('Học tiếp · 25:00').waitFor()
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'marketOutcome')
+    await press('Close')
+    await page.locator('nav [href="#home"]').tap()
+    await page.getByText('NGÀY 09 / 180').waitFor()
+    await press('Open')
+    await start.tap()
+    assert.match(await page.locator('#time').innerText(), /^(28:00|27:59)$/)
+    assert.equal(await panel.count(), 0)
+    assert.deepEqual(errors, [])
+    console.log('OK: optional market turns play all six clips, preserve progress and leave the real lesson available')
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function testTeaPractice(browser, host) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
@@ -571,6 +687,7 @@ async function main() {
     await testListening(browser, host)
     await testVoiceAndMic(browser, host)
     await testResilience(browser, host)
+    await testMarketTurn(browser, host)
     await testTeaPractice(browser, host)
   } finally {
     await browser?.close()

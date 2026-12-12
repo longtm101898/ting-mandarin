@@ -6,8 +6,8 @@ let version = 0,
   speechTimer
 export let slow = false
 
-function applyRate() {
-  player.defaultPlaybackRate = slow ? 0.7 : 1
+function applyRate(slowClip = slow) {
+  player.defaultPlaybackRate = slowClip ? 0.7 : 1
   player.playbackRate = player.defaultPlaybackRate
 }
 function scheduleNext() {
@@ -73,7 +73,7 @@ export function speak(text, button, voice, fallback) {
     finish(true)
   }
 }
-export function play(ids, button, { fail, finish }) {
+export function play(ids, button, { fail, finish, slowClip }) {
   if (!start(button)) return
   const run = version
   if (ids.length > 1) {
@@ -116,7 +116,7 @@ export function play(ids, button, { fail, finish }) {
       if (loadFailed) return failure()
       started = true
       row?.classList.add('playing')
-      applyRate()
+      applyRate(slowClip)
       player.preservesPitch = true
       player.play().catch(failure)
     }

@@ -95,9 +95,11 @@ const client = await (await get('app.js?v=' + version)).text()
 for (const dependency of ['player.js', 'scene-art.js', 'course.json', 'course.wasm', 'situations.json']) {
   assert.ok(client.includes(dependency + '?v=' + version) && html.includes(dependency + '?v=' + version), dependency)
 }
-assert.ok(!html.includes('tea-practice.js'))
-assert.ok(client.includes("import('./tea-practice.js?v=" + version + "')"))
-assert.equal((await get('tea-practice.js?v=' + version)).headers.get('cache-control'), 'private, max-age=31536000, immutable')
+for (const lazy of ['tea-practice.js', 'market-art.js']) {
+  assert.ok(!html.includes(lazy))
+  assert.ok(client.includes("import('./" + lazy + "?v=" + version + "')"))
+  assert.equal((await get(lazy + '?v=' + version)).headers.get('cache-control'), 'private, max-age=31536000, immutable')
+}
 assert.ok(client.includes("fetch('/state',"))
 console.log('OK: release-matched static URLs are immutable; HTML, state, audio and older URLs keep their existing policies')
 const data = await (await get('course.json')).json()

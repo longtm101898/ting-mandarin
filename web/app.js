@@ -739,6 +739,81 @@ function testView() {
 function clock() {
   return pad(Math.floor((1800 - elapsed) / 60)) + ':' + pad((1800 - elapsed) % 60)
 }
+// A single optional exchange, deliberately independent of the lesson timer, quiz and scene history.
+const marketTurns = {
+  9: {
+    intro: 'Bạn vừa gọi món ở chợ đêm.',
+    question: 12,
+    replies: [[13, 'Ăn tại chỗ', 'Chủ quán đặt tô lên khay.'], [249, 'Mang đi', 'Chủ quán gói món vào hộp.']],
+  },
+  10: {
+    intro: 'Chủ quán hỏi thêm một câu trước khi bạn đi.',
+    question: 14,
+    replies: [[15, 'Thế thôi', 'Chủ quán đưa bạn phiếu gọi món.'], [251, 'Thêm trà', 'Chủ quán rót thêm một ly trà.']],
+  },
+}
+let market = null, marketArt
+function marketOptions(turn) {
+  return `<p>Chọn ý bạn muốn nói để nghe mẫu. Cả hai đều được.</p>
+    <div class="marketChoices">${marketTurns[turn].replies.map(([id, label]) =>
+      `<button class="outline" data-btn="marketReply" data-i="${id}">${icon('sound')}${label}</button>`
+    ).join('')}</div>`
+}
+function marketPanel() {
+  const { turn, answer, choosing, hint, picture } = market
+  const { question, intro } = marketTurns[turn]
+  const phrase = (id) => `<div class="marketWords"><b lang="zh-Latn">${cue(id)[1]}</b><p>${cue(id)[2]}</p></div>`
+  const prompt = `<div class="marketTools">
+    <button class="outline" data-btn="marketPlay">${icon('sound')}${answer ? 'Nghe mẫu' : 'Nghe lại'}</button>
+    <button class="link" data-btn="marketSlow">${icon('clock')}Nghe chậm</button>
+    ${answer ? '' : `<button class="link" data-btn="marketHint" aria-expanded="${hint}" aria-controls="marketHint">${hint ? 'Ẩn lời' : 'Xem lời'}</button>`}
+  </div>
+  <p id="marketError" role="status"></p>
+  ${answer ? '' : `<div id="marketHint" ${hint ? '' : 'hidden'}>${phrase(question)}</div>`}`
+  const speakFirst = `<p>${intro} Thử đáp bằng tiếng Trung, nói nhỏ hoặc nhẩm trong đầu.</p>
+    <button class="outline" data-btn="marketChoices">Chọn ý trả lời</button>`
+  return `<section class="card market" aria-labelledby="marketTitle">
+    <div class="spread"><div><small>Chợ đêm · ${turn !== day ? 'Xem trước ngày 10' : 'Ngày ' + turn}</small>
+    <h2 id="marketTitle">Một câu ra phố</h2></div>
+    <button class="link" data-btn="marketClose" aria-label="Đóng lượt luyện ở chợ đêm">${icon('close')}Đóng</button></div>
+    ${answer ? `<div class="marketResult"><div>
+      <h3 id="marketOutcome">${answer[2]}</h3>${phrase(answer[0])}${prompt}
+      </div><div id="marketPicture" ${picture ? '' : 'hidden'}></div></div>
+      <div class="marketTools"><button class="outline" data-btn="marketRetry">${icon('replay')}Nghe lại, thử cách khác</button>
+      ${turn === 9 ? `<button class="link" data-btn="marketPreview">${icon('sound')}Nghe thử cảnh Ngày 10</button>` : ''}</div>` :
+      `${prompt}<div id="marketStep">${choosing ? marketOptions(turn) : speakFirst}</div>`}
+    <div class="marketFoot"><label><input type="checkbox" data-btn="marketPicture" ${picture ? 'checked' : ''}>Hiện minh họa</label>
+    <small>Không ghi âm, không tính điểm hay đánh dấu bài.</small></div>
+  </section>`
+}
+function marketPlay(button, slowClip) {
+  const id = market.answer ? market.answer[0] : marketTurns[market.turn].question
+  const error = $('#marketError')
+  error.textContent = ''
+  // Play the actual clip in the activating gesture. No stored speed change or network wait for art.
+  play([id], button, { slowClip, fail() {
+    error.textContent = market?.answer ? 'Chưa phát được mẫu. Bạn có thể thử lại.' : 'Chưa phát được câu hỏi. Thử lại hoặc chọn “Xem lời”.'
+  } })
+}
+function marketStart(turn, answer = null) {
+  market = { lesson: day, turn, answer, choosing: false, hint: false, picture: market?.picture ?? true }
+  render({ focus: answer ? '#marketOutcome' : '[data-btn="marketPlay"]' })
+  // A pending sync can select a different lesson on #home.
+  if (market) marketPlay($('[data-btn="marketPlay"]'))
+}
+async function marketPicture() {
+  const slot = $('#marketPicture')
+  if (!slot) return
+  slot.hidden = !market.picture
+  if (slot.hidden || slot.firstElementChild) return
+  try {
+    const { draw } = await (marketArt ??= import('./market-art.js?v=__TING_RELEASE__'))
+    if (slot.isConnected && !slot.hidden && !slot.firstElementChild) slot.innerHTML = draw(market.answer[0])
+  } catch {
+    marketArt = null
+    if (slot.isConnected) slot.textContent = 'Chưa tải được hình minh họa.'
+  }
+}
 function home() {
   const t = course[core.topic(day)],
     k = core.mode(day),
@@ -758,11 +833,15 @@ function home() {
             : t.goals[k] + '.'
   const ids = Array.from({ length: extra ? 4 : 1 }, (_, i) => core.pair(day, i) * 2)
   if (practice) return sessionView(t, ids)
-  return `<section class="hero"><div class="copy"><div class="meta"><span class="badge">NGÀY ${pad(day)} / 180</span><span class="label">${icon('clock')}30 phút</span>${extra ? `<b>${k === 4 ? 'Đóng vai' : 'Tự kiểm tra'}</b>` : ''}</div>
- <h1>${title}</h1><p>${subtitle}</p>
+  const turn = marketTurns[day]
+  const hero = `<section class="hero${market ? ' marketOpen' : ''}"><div class="copy"><div class="meta"><span class="badge">NGÀY ${pad(day)} / 180</span><span class="label">${icon('clock')}30 phút</span>${extra ? `<b>${k === 4 ? 'Đóng vai' : 'Tự kiểm tra'}</b>` : ''}</div>
+ <h1>${title}</h1>${market ? '' : `<p>${subtitle}</p>`}
  <div class="actions"><button class="primary" data-btn="start">${icon('play')}${elapsed === 1800 ? 'Kết thúc buổi học' : elapsed ? 'Học tiếp · ' + clock() : done ? 'Ôn lại' : 'Bắt đầu học'}</button>${done && core.next() ? `<a class="outline" href="#day-${core.next()}">Bài tiếp theo</a>` : ''}</div>
- </div></section>
-
+ ${turn && !market ? `<button class="marketLaunch" data-btn="marketOpen">${icon('sound')}Nghe chủ quán · 1 lượt</button>` : ''}
+ </div></section>`
+  // Do not leave the normal lesson's transcript visible or accessible during the turn.
+  if (market) return hero + marketPanel()
+  return `${hero}
  <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div>${toolsBar()}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
  ${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
  <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
@@ -955,6 +1034,10 @@ main.addEventListener('input', (e) => {
 })
 // Native Tab scrolling can leave most of a month or search field clipped at larger text sizes.
 main.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && market && !modal.open) {
+    $('[data-btn="marketClose"]').click()
+    return
+  }
   if (event.key !== 'Tab') return
   requestAnimationFrame(() => {
     main.querySelector('.tabs button:focus, input[type="search"]:focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1001,6 +1084,7 @@ function render({ keepMode = false, focus } = {}) {
     if (phase === 3) setMode(2)
   }
   shownPhase = phase
+  if (market && (practice || day !== market.lesson)) market = null
   header()
   main.innerHTML =
     (view === 'talk'
@@ -1014,6 +1098,10 @@ function render({ keepMode = false, focus } = {}) {
             : mapView()) + `<div class="status"><button data-sync data-btn="sync">${syncText()}</button></div>`
   if (view === 'talk' && situations[scene]?.art === 'tea' && walk.length === situations[scene].turns.length)
     attachTeaPractice(situations[scene].turns)
+  if (market?.answer) {
+    if (previous.id === 'marketOutcome') focus ??= '#marketOutcome'
+    queueMicrotask(marketPicture)
+  }
   if ($('.search')) $('.search').value = bookFilter
   if ($('.lookupText')) {
     $('.lookupText').value = term
@@ -1050,6 +1138,7 @@ function pause() {
   running = false
 }
 function route({ initial = false } = {}) {
+  market = null
   clearTimeout(toastTimer)
   $('#toast').textContent = ''
   if (practice) pause()
@@ -1275,6 +1364,41 @@ document.addEventListener('click', (event) => {
   }
   const i = Number(btn.dataset.i)
   switch (btn.dataset.btn) {
+    case 'marketOpen':
+      marketStart(day)
+      break
+    case 'marketPlay':
+    case 'marketSlow':
+      marketPlay(btn, btn.dataset.btn === 'marketSlow' ? true : undefined)
+      break
+    case 'marketHint':
+      market.hint = !market.hint
+      $('#marketHint').hidden = !market.hint
+      btn.setAttribute('aria-expanded', String(market.hint))
+      btn.textContent = market.hint ? 'Ẩn lời' : 'Xem lời'
+      break
+    case 'marketChoices':
+      market.choosing = true
+      $('#marketStep').innerHTML = marketOptions(market.turn)
+      moveFocus($('[data-btn="marketReply"]'))
+      break
+    case 'marketReply':
+      marketStart(market.turn, marketTurns[market.turn].replies.find(([id]) => id === i))
+      break
+    case 'marketPicture':
+      market.picture = btn.checked
+      marketPicture()
+      break
+    case 'marketPreview':
+      marketStart(10)
+      break
+    case 'marketRetry':
+      marketStart(market.turn)
+      break
+    case 'marketClose':
+      market = null
+      render({ focus: '[data-btn="marketOpen"]' })
+      break
     case 'sequence':
       playSequence(btn.dataset.list.split(',').map(Number), btn)
       break
