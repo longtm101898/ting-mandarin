@@ -141,10 +141,63 @@ function acknowledgeChapterProgress(confirmed) {
     if ((confirmed[key] ?? -1) >= score) try { localStorage.removeItem(storageKey) } catch {}
   }
 }
+const notebookField = /^[sr](?:0|[1-9][0-9]{0,2})$/
+const notebookRecord = /^ting\.notebook\.([sr][0-9]{1,3})\.([0-9]+)\.([0-9a-z-]+)$/
+const notebookMemory = new Map(), notebookAcknowledged = new Set()
+let notebookOrder = 0
+function notebookSnapshot() {
+  const records = new Map(notebookMemory)
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i)
+      if (notebookRecord.test(storageKey) && !notebookAcknowledged.has(storageKey)) records.set(storageKey, read(storageKey, null))
+    }
+  } catch {}
+  const entries = [...records].flatMap(([storageKey, value]) => {
+    const match = notebookRecord.exec(storageKey)
+    if (!match || !Number.isSafeInteger(value) || value < 0) return []
+    const [ , field, stamp ] = match
+    const id = Number(field.slice(1)), order = Number(stamp)
+    if (!Number.isSafeInteger(order) || id >= 270 || (id >= 240 && id < 244) || value > (field[0] === 'r' ? 1000005 : 1)) return []
+    return [{ storageKey, field, order, value }]
+  }).sort((a, b) => a.order - b.order || a.storageKey.localeCompare(b.storageKey))
+  if (entries.length) notebookOrder = Math.max(notebookOrder, entries.at(-1).order)
+  return { entries, values: Object.fromEntries(entries.map(({ field, value }) => [field, value])) }
+}
+function queueNotebook(changes) {
+  const fields = Object.keys(changes).filter((key) => notebookField.test(key))
+  const durable = new Set()
+  if (localOnly || !fields.length) return durable
+  const previous = notebookSnapshot()
+  const order = notebookOrder = Math.max(notebookOrder + 1, Date.now())
+  const token = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
+  for (const field of fields) {
+    const storageKey = 'ting.notebook.' + field + '.' + order + '.' + token
+    if (write(storageKey, changes[field])) {
+      durable.add(field)
+      // New durable intents supersede older ones; an in-flight acknowledgement
+      // still knows only its original keys, not this replacement.
+      for (const entry of previous.entries) if (entry.field === field) removeNotebookRecord(entry)
+    } else notebookMemory.set(storageKey, changes[field])
+  }
+  return durable
+}
+function removeNotebookRecord({ storageKey }) {
+  notebookMemory.delete(storageKey)
+  try { localStorage.removeItem(storageKey) } catch { notebookAcknowledged.add(storageKey) }
+}
+function applyNotebook(values) {
+  let changed = false
+  for (const [key, value] of Object.entries(values)) {
+    if (state[key] !== value) { state[key] = value; changed = true }
+  }
+  return changed
+}
 let pending = read('ting.pending', {}),
   state = mergeProgress(read('ting.state', {}), pending),
   timerBases = read('ting.timerBases', {})
 collectChapterProgress()
+if (!localOnly) applyNotebook(notebookSnapshot().values)
 setSlow(read('ting.slow', false))
 let busy = false,
   connected = false,
@@ -224,6 +277,7 @@ function mergeGuestProgress() {
     else timerBases[key] = basis
   }
   state = mergeProgress(read('ting.state', state), pending)
+  if (!localOnly) applyNotebook(notebookSnapshot().values)
   collectChapterProgress()
   dates(previous)
 }
@@ -249,8 +303,16 @@ function save(changes, completionAtStart = null) {
     else write('ting.chapterOutbox.' + key + '.' + changes[key], true)
   }
   if (!Object.keys(changes).length) return
+  if (!needsLogin) {
+    const disk = Object.fromEntries(Object.entries(read('ting.state', {})).filter(([key]) => notebookField.test(key)))
+    applyNotebook(disk)
+    applyNotebook(notebookSnapshot().values)
+  }
+  const durableNotebook = queueNotebook(changes)
+  const sharedChanges = Object.fromEntries(Object.entries(changes).filter(([key]) => needsLogin || !durableNotebook.has(key)))
   Object.assign(state, changes)
-  Object.assign(pending, changes)
+  for (const field of durableNotebook) if (!needsLogin) delete pending[field]
+  Object.assign(pending, sharedChanges)
   write('ting.state', state)
   for (const [key, stamp] of Object.entries(changes)) {
     if (/^d\d+$/.test(key)) core.mark(Number(key.slice(1)), stamp)
@@ -259,7 +321,7 @@ function save(changes, completionAtStart = null) {
       else timerBases[key] = completionAtStart
     }
   }
-  writePending(changes)
+  writePending(sharedChanges)
   sync()
 }
 function syncText() {
@@ -338,8 +400,8 @@ function reconcileQueuedProgress(remote) {
   }
   if (dirty) writePending()
 }
-function nextProgressBatch() {
-  const entries = Object.entries(pending)
+function nextProgressBatch(queued = pending) {
+  const entries = Object.entries(queued)
   if (entries.length <= 500) return Object.fromEntries(entries)
   // At most 180 completion/timer pairs can exist. Keep those together even when
   // a long offline session needs several requests to drain its queue.
@@ -363,6 +425,14 @@ async function sync(refresh = false) {
     syncViewPending = true
     refreshAfterSync()
   }
+  const repaintBook = () => {
+    syncViewPending = true
+    // Keep toggle intent correct even when a dialog or search defers the redraw.
+    main.querySelectorAll('[data-btn="save"]').forEach((button) => {
+      paintBookmark(button, !!state['s' + button.dataset.i])
+    })
+    refreshAfterSync()
+  }
   try {
     if (refresh || !hydrated) {
       const remote = await fetchProgress()
@@ -371,7 +441,7 @@ async function sync(refresh = false) {
       const chapterChanged = collectChapterProgress()
       reconcileQueuedProgress(remote)
       const previous = state
-      const merged = mergeProgress(remote, pending)
+      const merged = mergeProgress(remote, { ...pending, ...notebookSnapshot().values })
       const changed = chapterChanged ||
         Object.keys(state).length !== Object.keys(merged).length ||
         Object.keys(merged).some((k) => merged[k] !== state[k])
@@ -380,34 +450,43 @@ async function sync(refresh = false) {
       if (changed) {
         write('ting.state', state)
         if (core) dates(previous)
-        syncViewPending = true
-        // Keep toggle intent correct even while a dialog or active search defers the redraw.
-        main.querySelectorAll('[data-btn="save"]').forEach((button) => {
-          paintBookmark(button, !!state['s' + button.dataset.i])
-        })
-        refreshAfterSync()
+        repaintBook()
       }
     }
-    collectFromOtherTabs()
-    const batch = nextProgressBatch()
-    if (Object.keys(batch).length) {
+    const flush = async (includeNotebook) => {
+      collectFromOtherTabs()
+      const notebook = includeNotebook ? notebookSnapshot() : { entries: [], values: {} }
+      if (applyNotebook(notebook.values)) repaintBook()
+      const before = { ...pending }
+      const batch = nextProgressBatch({ ...before, ...notebook.values })
+      if (!Object.keys(batch).length) return
       const bases = Object.fromEntries(Object.keys(batch).filter((key) => hasOwn(timerBases, key)).map((key) => [key, timerBases[key]]))
       const headers = { 'Content-Type': 'application/json', 'X-Ting': '1' }
       if (Object.keys(bases).length) headers['X-Ting-Timer-Bases'] = JSON.stringify(bases)
-      const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: true })
+      const sendsNotebook = Object.keys(batch).some((key) => notebookField.test(key))
+      const response = await requestProgress({ method: 'POST', headers, body: JSON.stringify(batch), keepalive: !sendsNotebook })
       if (!response?.ok) throw Error()
       acknowledgeChapterProgress(batch)
+      for (const entry of notebook.entries) if (hasOwn(batch, entry.field)) removeNotebookRecord(entry)
       for (const k in batch) {
-        if (pending[k] === batch[k] && timerBases[k] === bases[k]) {
+        if (pending[k] === before[k] && timerBases[k] === bases[k]) {
           delete pending[k]
           delete timerBases[k]
         }
       }
       collectFromOtherTabs()
+      const nextNotebook = notebookSnapshot()
+      if (applyNotebook(nextNotebook.values)) repaintBook()
       writePending()
       if (response?.refresh) retry = retryRefresh = true
-      if (Object.keys(pending).length) retry = true
+      if (Object.keys(pending).length || nextNotebook.entries.length) retry = true
     }
+    const hasNotebook = notebookSnapshot().entries.length > 0 || Object.keys(pending).some((key) => notebookField.test(key))
+    if (hasNotebook && navigator.locks?.request) {
+      // Serialize same-browser tab posts so an older request cannot arrive
+      // after a newer opposite bookmark intent has already been acknowledged.
+      await navigator.locks.request('ting-notebook-sync', () => flush(true))
+    } else await flush(hasNotebook)
     connected = true
   } catch {
     connected = false
@@ -444,12 +523,18 @@ let situations = [],
   recordOnly = false,
   missedDeck = false
 const cue = (id) => lines[id]
+const memoryWalks = new Map()
 function saveConversation() {
   const complete = walk.length === situations[scene].turns.length
-  write('ting.scenario.' + scene, complete ? [] : walk)
+  const history = complete ? [] : walk.slice()
+  if (write('ting.scenario.' + scene, history)) memoryWalks.delete(scene)
+  else {
+    if (!memoryWalks.has(scene)) toast('Chỉ giữ lượt này trong tab hiện tại. Tải lại trang có thể mất lượt đang luyện.')
+    memoryWalks.set(scene, history)
+  }
 }
 function restoreConversation(index) {
-  const history = read('ting.scenario.' + index, [])
+  const history = memoryWalks.get(index) ?? read('ting.scenario.' + index, [])
   const turns = situations[index].turns
   if (!Array.isArray(history) || history.length >= turns.length) return []
   return history.every(
@@ -842,7 +927,7 @@ function testView() {
   if (!q) {
     const summary = skipped
       ? '<h2>Đã tự ôn</h2><p class="sub">Bạn đã xem lời trước khi trả lời nên lượt này không tính điểm.</p>'
-      : `<h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">Đã lưu điểm. ${score === questions.length ? 'Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p>`
+      : `<h2>Đúng ${score}/${questions.length} câu</h2><p class="sub">${score === questions.length ? 'Thử đổi vai và tự nói nhé.' : 'Nghe lại các câu mẫu, rồi thử thêm một lượt.'}</p>`
     return `<div class="result">${summary}<button class="outline" data-btn="mode" data-i="2">${icon('replay')}Thử lại</button></div>`
   }
   const status = answer !== null ? '' : !q.picks.length ? 'Câu này chưa có đủ lựa chọn. Xem lời để tự ôn.'
@@ -975,9 +1060,12 @@ function home() {
 let chapterNumber = 0, chapterAttempt
 const chapterEnd = (number) => number * 6
 const chapterKey = (number) => 'x' + number
-function chapterLink(number, style = 'outline', extra = '') {
+function chapterLink(number, topicLabel = '') {
   const score = state[chapterKey(number)]
-  return `<a class="${style}" href="#chapter-${number}"${extra}>${icon('ear')}Thi cuối chủ đề</a>${score === undefined ? '' : `<span class="small chapterBest">Tốt nhất: ${score}/8</span>`}`
+  const labelId = 'chapter-map-link-' + number
+  const label = topicLabel ? `<span id="${labelId}">Thi cuối chủ đề</span>` : 'Thi cuối chủ đề'
+  const labelledBy = topicLabel ? ` aria-labelledby="${labelId} ${topicLabel}"` : ''
+  return `<a class="outline" href="#chapter-${number}"${labelledBy}>${icon('ear')}${label}</a>${score === undefined ? '' : `<span class="small chapterBest">Tốt nhất: ${score}/8</span>`}`
 }
 function chapterView() {
   const end = chapterEnd(chapterNumber)
@@ -1024,24 +1112,39 @@ function chapterView() {
     <p class="small sub">Có thể nghe lại. Đáp án hiện sau khi nộp cả bài.</p>
   </section></div>`
 }
-let chapterModule, chapterStartVersion = 0
+let chapterModule, chapterStartVersion = 0, chapterRetries = 0
+const chapterLoadError = 'Chưa tải được câu hỏi. Thử lại nhé.'
+function loadChapterModule() {
+  if (!chapterRetries) return import('./chapter-exam.js?v=__TING_RELEASE__')
+  // Some engines cache a failed dynamic import for the lifetime of the document.
+  const url = new URL('./chapter-exam.js?v=__TING_RELEASE__', import.meta.url)
+  url.searchParams.set('retry', chapterRetries)
+  return import(url.href)
+}
 async function startChapterExam(button) {
   const run = ++chapterStartVersion
   button.disabled = true
+  const loadingChapter = (chapterModule ??= loadChapterModule())
   try {
-    chapterModule ??= import('./chapter-exam.js?v=__TING_RELEASE__')
-    const { chapterQuestions } = await chapterModule
+    const { chapterQuestions } = await loadingChapter
     if (run !== chapterStartVersion || view !== 'chapter') return
     const questions = chapterQuestions(chapterNumber - 1, lines, listeningQuestion, shuffle)
     if (!questions.length) throw Error('Incomplete chapter question set')
     chapterAttempt = { number: chapterNumber, questions, index: 0, done: false }
+    if ($('#toast').textContent === chapterLoadError) {
+      clearTimeout(toastTimer)
+      $('#toast').textContent = ''
+    }
     render({ focus: '#chapterPrompt' })
   } catch {
-    chapterModule = null
+    if (chapterModule === loadingChapter) {
+      chapterModule = null
+      chapterRetries++
+    }
     if (run === chapterStartVersion && view === 'chapter') {
       const retry = $('[data-btn="chapterStart"]')
       if (retry) retry.disabled = false
-      toast('Chưa tải được câu hỏi. Thử lại nhé.')
+      toast(chapterLoadError)
     }
   }
 }
@@ -1074,13 +1177,15 @@ function mapView() {
    .slice(month * 5, month * 5 + 5)
    .map((t, i) => {
      const start = month * 30 + i * 6 + 1
-     return `<div class="card"><small>Ngày ${start} – ${start + 5}</small><h3>${t.title}</h3><div class="picker">${Array.from(
+     const chapter = core.topic(start) + 1
+     const topicLabel = 'chapter-map-topic-' + chapter
+     return `<div class="card"><small>Ngày ${start} – ${start + 5}</small><h3 id="${topicLabel}">${t.title}</h3><div class="picker">${Array.from(
        { length: 6 },
        (_, j) => {
          const n = start + j
          return `<a class="${state['d' + n] ? 'done' : core.next() === n ? 'active' : ''}" href="#day-${n}" ${core.next() === n ? 'aria-current="step"' : ''} aria-label="Ngày ${pad(n)}${state['d' + n] ? ', đã hoàn thành' : ''}">${pad(n)}${state['d' + n] ? icon('check') : icon(j === 4 ? 'chat' : j === 5 ? 'list' : 'sound')}</a>`
        },
-     ).join('')}</div><div class="chapterMapLink">${chapterLink(core.topic(start) + 1)}</div></div>`
+     ).join('')}</div><div class="chapterMapLink">${chapterLink(chapter, topicLabel)}</div></div>`
    })
    .join('')}</div>`
 }
@@ -1202,17 +1307,49 @@ const regionalTerms = {
 const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
 let phraseIndex, topicIndex
 const topicSearchIndex = () => (topicIndex ??= course.map(({ title }) => fold(title)))
+const signDigits = '零一二三四五六七八九'
+const markSignNumbers = (hanzi) => hanzi.replace(/[零〇一二两三四五六七八九十百千]+/g,
+  (word) => '|' + word.replaceAll('两', '二').replaceAll('〇', '零') + '|')
+function signNumber(digits) {
+  let word = '', zero = false
+  for (let i = 0; i < digits.length; i++) {
+    const unit = ['', '十', '百', '千'][digits.length - 1 - i]
+    const digit = digits[i]
+    if (digit === '0') {
+      zero = !!word
+      continue
+    }
+    if (zero) word += '零'
+    if (digit !== '1' || unit !== '十' || word) word += signDigits[digit]
+    word += unit
+    zero = false
+  }
+  return word || '零'
+}
 function phraseQuery(text) {
+  let numberedSign = false
+  text = text.replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - '０'.charCodeAt(0)))
+  if (/\p{Script=Han}/u.test(text)) {
+    // Only reinterpret standalone digits in a Hanzi query, not Pinyin tone marks.
+    text = text.replace(/(^|[^\p{Script=Latin}\d])(\d{1,4})(?![\p{Script=Latin}\d])/gu, (match, prefix, digits) => {
+      if (digits.length > 1 && digits[0] === '0') return match
+      numberedSign = true
+      return prefix + signNumber(digits)
+    })
+  }
   const roman = fold(text)
   const pinyin = roman.replace(/([a-z])[1-5](?=[a-z]|$)/g, '$1').replace(/([ln])v/g, '$1u')
-  return { empty: !text.trim(), roman, pinyin, hanzi: foldHanzi(text) }
+  const hanzi = foldHanzi(text)
+  return { empty: !text.trim(), roman, pinyin, hanzi: numberedSign ? markSignNumbers(hanzi) : hanzi, numberedSign }
 }
 function matchesPhrase(id, query) {
   if (query.empty) return true
   if (!query.hanzi && !query.roman) return false
   phraseIndex ??= lines.map(([zh, py, vi]) => ({ hanzi: foldHanzi(zh), pinyin: fold(py), vietnamese: fold(vi) }))
   const row = phraseIndex[id]
-  return (!query.hanzi || row.hanzi.includes(query.hanzi)) &&
+  // Compare whole numeric tokens so 2号 does not match 十二号.
+  const hanzi = query.numberedSign ? (row.numberedHanzi ??= markSignNumbers(row.hanzi)) : row.hanzi
+  return (!query.hanzi || hanzi.includes(query.hanzi)) &&
     (!query.roman || (query.pinyin && row.pinyin.includes(query.pinyin)) || row.vietnamese.includes(query.roman))
 }
 function bookList() {
@@ -1297,6 +1434,10 @@ function aboutLink() {
     : '<a class="aboutLink" href="#about">Giới thiệu Tīng</a>'
 }
 let guide, guideImport, aboutLesson
+function aboutOrigin(hash) {
+  const lesson = /^#day-([1-9]\d{0,2})$/.exec(hash)
+  return hash === '#home' || (lesson && Number(lesson[1]) <= 180) ? hash : null
+}
 function aboutView() {
   if (guide) return guide({ aboutLesson, icon, cue, steps, minutes })
   guideImport ??= import('./about.js?v=__TING_RELEASE__').then((module) => {
@@ -1435,9 +1576,15 @@ function route({ initial = false, oldURL } = {}) {
   answers.clear()
   hidden = false
   const hash = location.hash.slice(1)
+  const previousHash = oldURL ? new URL(oldURL).hash : ''
+  // oldURL still identifies the originating chapter if Back beats its route render.
+  const previousChapter = hash === 'map' && chapterRoute(previousHash.slice(1))
+  const chapterMonth = previousChapter ? Math.floor((chapterEnd(previousChapter) - 1) / 30) : null
   if (hash === 'about') {
-    // A direct lesson can be different from today's saved checkpoint.
-    aboutLesson = view === 'home' && oldURL && new URL(oldURL).hash.startsWith('#day-') ? '#day-' + day : '#home'
+    // Keep each guide's own return link when browser history revisits that entry.
+    const origin = aboutOrigin(history.state?.tingAboutLesson)
+    aboutLesson = origin ?? aboutOrigin(previousHash) ?? '#home'
+    if (!origin) history.replaceState({ ...history.state, tingAboutLesson: aboutLesson }, '')
   }
   chapterNumber = chapterRoute(hash)
   if (chapterNumber && chapterAttempt?.number !== chapterNumber) chapterAttempt = null
@@ -1466,7 +1613,7 @@ function route({ initial = false, oldURL } = {}) {
   }
   const requested = chapterNumber ? chapterEnd(chapterNumber) : hash.startsWith('day-') ? Number(hash.split('-')[1]) : 0
   day = Number.isInteger(requested) && requested >= 1 && requested <= 180 ? requested : resumeDay()
-  month = Math.floor((day - 1) / 30)
+  month = chapterMonth ?? Math.floor((day - 1) / 30)
   elapsed = state['e' + day] || 0
   quiz = view === 'home' && core.mode(day) === 5
   render({ focus: initial ? null : 'main' })
@@ -1934,7 +2081,8 @@ document.addEventListener('click', (event) => {
       if (elapsed === 1800) break
       if (running) pause()
       else startStudyClock()
-      render()
+      // This control pauses the clock, not the listening exercise.
+      paintStudyTimer()
       break
     case 'stop':
       pause()
@@ -2091,7 +2239,8 @@ async function init() {
     if (event.target.matches('input,select')) setTimeout(refreshAfterSync, 0)
   })
   setInterval(() => {
-    if (!document.hidden && !busy && !connected && Object.keys(pending).length) sync(true)
+    if (!document.hidden && !busy && !connected &&
+        (Object.keys(pending).length || notebookSnapshot().entries.length)) sync(true)
   }, 30000)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

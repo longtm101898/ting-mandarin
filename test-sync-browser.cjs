@@ -151,12 +151,15 @@ async function testProgress(browser, host) {
       await retry.locator('main [data-btn="save"]').first().click()
       const failed = retry.getByRole('button', { name: 'Đang lưu trên thiết bị · Thử đồng bộ lại' })
       await failed.waitFor()
-      assert.deepEqual(await retry.evaluate(() => JSON.parse(localStorage.getItem('ting.pending'))), { s0: 1, r0: 0 })
+      assert.deepEqual(await retry.evaluate(() => Object.fromEntries(Object.keys(localStorage)
+        .filter((key) => key.startsWith('ting.notebook.'))
+        .map((key) => [key.split('.')[2], JSON.parse(localStorage.getItem(key))]))), { s0: 1, r0: 0 })
       release()
       await failed.click()
       await retry.getByText('Đã đồng bộ với tài khoản').waitFor()
       assert.equal(attempts, 2)
       assert.deepEqual(await retry.evaluate(() => JSON.parse(localStorage.getItem('ting.pending'))), {})
+      assert.equal(await retry.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('ting.notebook.'))), false)
       console.log('OK: a stalled save times out and can retry on browsers without AbortSignal.timeout')
     } finally {
       release()
@@ -329,6 +332,12 @@ async function testPhraseSearch(browser, host) {
       ['地鐵站', 'Ga tàu điện ngầm ở đâu?'],
       ['di4 tie3 zhan4', 'Ga tàu điện ngầm ở đâu?'],
       ['三號線', 'Đi tuyến số ba.'],
+      ['3号线', 'Đi tuyến số ba.'],
+      ['２號站臺', 'Sân ga số hai.'],
+      ['12点以前', 'Trước mười hai giờ trưa.'],
+      ['120块', 'Một trăm hai mươi tệ.'],
+      ['280块', 'Tổng cộng 280 tệ.'],
+      ['280', 'Tổng cộng 280 tệ.'],
       ['廣州', 'Hai vé đi Quảng Châu.'],
       ['無糖', 'Không đường, cảm ơn.'],
       ['餐廳', 'Trong nhà hàng.'],
@@ -340,8 +349,10 @@ async function testPhraseSearch(browser, host) {
       await page.getByText(line, { exact: true }).first().waitFor()
       assert.ok((await results.count()) < 12, 'Search must actually filter for ' + input)
     }
-    await query.fill('?!🚉')
-    assert.equal(await results.count(), 0)
+    for (const invalid of ['?!🚉', '3号站台', '2点以前', '20号站台']) {
+      await query.fill(invalid)
+      assert.equal(await results.count(), 0, 'Numbered signs must not match a different number: ' + invalid)
+    }
     for (const [input, hint] of [
       ['臺北車站', 'ga chính Đài Bắc'], ['請問，怎麼去台北車站', 'ga chính Đài Bắc'],
       ['捷運站', 'dìtiězhàn'], ['月臺', 'zhàntái'], ['內用', 'zài zhèlǐ chī'], ['外帶', 'dǎbāo'],
@@ -354,8 +365,15 @@ async function testPhraseSearch(browser, host) {
     const row = results.filter({ hasText: 'Cho hỏi đi đến ga tàu hỏa thế nào?' }).first()
     await row.getByRole('button', { name: 'Lưu vào sổ tay' }).click()
     await page.getByText('Đã đồng bộ với tài khoản').waitFor()
+    await query.fill('3号线')
+    const numbered = results.filter({ hasText: 'Đi tuyến số ba.' }).first()
+    await numbered.getByRole('button', { name: 'Lưu vào sổ tay' }).click()
+    await page.getByText('Đã đồng bộ với tài khoản').waitFor()
     await page.evaluate(() => { location.hash = '#book' })
     const book = page.getByRole('searchbox', { name: 'Tìm trong sổ tay' })
+    await book.fill('３號線')
+    const numberedBookmark = page.locator('#savedList .savedRow').filter({ hasText: 'Đi tuyến số ba.' })
+    await numberedBookmark.getByRole('button', { name: 'Bỏ lưu' }).click()
     await book.fill('火車站')
     await page.getByText('Cho hỏi đi đến ga tàu hỏa thế nào?', { exact: true }).waitFor()
     const savedRow = page.locator('#savedList .savedRow').first()
@@ -425,6 +443,114 @@ async function testNotebookPlayback(browser, host) {
   }
 }
 
+async function testSharedNotebook(browser, host) {
+  const synced = (page) => page.getByText('Đã đồng bộ với tài khoản')
+  const retry = (page) => page.getByText(/Thử đồng bộ lại/)
+  const filter = async (page, text) => {
+    await page.getByRole('searchbox', { name: 'Tra câu' }).fill(text)
+    return page.locator('#lookupRows .savedRow').first()
+  }
+  const toggle = async (page, text, kept) => {
+    const row = await filter(page, text)
+    await row.getByRole('button', { name: kept ? 'Lưu vào sổ tay' : 'Bỏ lưu' }).click()
+    await row.getByRole('button', { name: kept ? 'Bỏ lưu' : 'Lưu vào sổ tay' }).waitFor()
+  }
+  for (const kind of ['distinct', 'opposite', 'older request in flight', 'serialize opposite posts', 'older request times out']) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    ctx.setDefaultTimeout(5500)
+    let letOlderPost
+    const holdOlderPost = new Promise((resolve) => { letOlderPost = resolve })
+    let enterOlderPost
+    const olderPostEntered = new Promise((resolve) => { enterOlderPost = resolve })
+    try {
+      let offline = false
+      const hold = kind === 'older request in flight' || kind === 'serialize opposite posts' || kind === 'older request times out'
+      let remote = {}
+      const requests = []
+      await ctx.route('**/state', async (route) => {
+        if (offline) return route.fulfill({ status: 503 })
+        if (route.request().method() === 'GET') return route.fulfill({ json: remote })
+        const value = route.request().postDataJSON()
+        requests.push(value)
+        if (hold && requests.length === 1) {
+          enterOlderPost()
+          await holdOlderPost
+          if (kind === 'older request times out') return route.abort().catch(() => {})
+        }
+        Object.assign(remote, value)
+        return route.fulfill({ json: { ok: true } })
+      })
+      const first = await ctx.newPage(), second = await ctx.newPage()
+      if (kind === 'older request times out') await first.addInitScript(() => {
+        const timeout = window.setTimeout.bind(window)
+        window.setTimeout = (callback, duration, ...args) => timeout(callback, duration === 9000 ? 1000 : duration, ...args)
+      })
+      for (const page of [first, second]) {
+        await page.goto(host + '/#lookup')
+        await synced(page).waitFor()
+      }
+      if (kind === 'serialize opposite posts' && !await first.evaluate(() => !!navigator.locks?.request)) continue
+      offline = !hold
+      await first.bringToFront()
+      await toggle(first, '地铁站', true)
+      if (hold) await olderPostEntered
+      else await retry(first).waitFor()
+      await second.bringToFront()
+      if (kind !== 'distinct') await second.reload()
+      await toggle(second, kind === 'distinct' ? '二号站台' : '地铁站', kind === 'distinct')
+      let timeKey
+      if (kind === 'distinct') {
+        // A stale tab writes the normal progress snapshot as well as its
+        // own bookmark before it alone reconnects.
+        await pauseTestClock(second)
+        await second.goto(host + '/#day-1')
+        await retry(second).waitFor()
+        await second.locator('[data-btn="start"]').click()
+        await second.clock.runFor(2300)
+        await second.locator('[data-btn="pause"]').click()
+        await retry(second).waitFor()
+        timeKey = await second.evaluate(() => 't' + Math.floor((Date.now() + 25200000) / 86400000))
+      }
+      if (kind === 'older request times out') {
+        await synced(second).waitFor()
+        letOlderPost()
+      } else if (kind === 'serialize opposite posts') {
+        // Keep both tabs online: the actual second network write must not
+        // overtake the held first write and leave the remote bookmark stale.
+        await second.waitForTimeout(150)
+        assert.equal(requests.length, 1)
+        letOlderPost()
+        await synced(second).waitFor()
+      } else if (hold) {
+        await second.close()
+        letOlderPost()
+        await synced(first).waitFor()
+      } else {
+        await retry(second).waitFor()
+        await first.close()
+        offline = false
+        await second.evaluate(() => window.dispatchEvent(new Event('online')))
+        await synced(second).waitFor()
+      }
+      assert.deepEqual(remote, kind === 'distinct'
+        ? { s80: 1, r80: 0, s111: 1, r111: 0, e1: 2, resume: 1, [timeKey]: 2 }
+        : { s80: 0, r80: 0 }, kind)
+      const survivor = kind === 'older request in flight' ? first : second
+      await survivor.locator('nav a[href="#book"]').click()
+      if (kind === 'distinct') {
+        await survivor.getByText('Ga tàu điện ngầm ở đâu?', { exact: true }).waitFor()
+        await survivor.getByText('Sân ga số hai.', { exact: true }).waitFor()
+      } else await survivor.getByRole('heading', { name: 'Lưu câu bạn muốn ôn' }).waitFor()
+      assert.equal(await survivor.evaluate(() => Object.keys(localStorage)
+        .some((key) => key.startsWith('ting.notebook.'))), false)
+    } finally {
+      letOlderPost()
+      await ctx.close()
+    }
+  }
+  console.log('OK: same-browser offline bookmarks, newer removals and held acknowledgements preserve intent')
+}
+
 async function testGuestStorage(browser, host) {
   for (const mode of ['sync', 'local']) {
     const ctx = await browser.newContext()
@@ -492,6 +618,7 @@ withDevServer(async (host) => {
     await testHero(browser, host)
     await testPhraseSearch(browser, host)
     await testNotebookPlayback(browser, host)
+    await testSharedNotebook(browser, host)
     await testGuestStorage(browser, host)
     // WebKit's resource timing implementation reports cached transfer sizes differently.
     if (!useWebKit) await testCache(browser, host)
