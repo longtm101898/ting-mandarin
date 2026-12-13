@@ -612,6 +612,18 @@ small {
 .legend span + span:before {
   background: var(--teal);
 }
+.legend.kinds {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  color: var(--muted, inherit);
+}
+.legend.kinds span:before {
+  content: none;
+}
+.legend.kinds svg {
+  width: 16px;
+  height: 16px;
+}
 .empty {
   text-align: center;
   margin: auto;
@@ -1712,6 +1724,17 @@ button:disabled {
 }
 .contextSpot {
   margin-top: 18px;
+}
+.lookupEntry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+  margin-top: 10px;
+}
+.lookupEntry svg {
+  width: 18px;
+  height: 18px;
 }
 .travelTile.compact {
   padding: 14px 20px;

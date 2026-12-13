@@ -568,15 +568,13 @@ function phraseLink(i) {
 }
 function lookupMatches() {
   const query = phraseQuery(term)
-  return lines
-    .map((_, i) => i)
-    .filter(
-      (i) =>
-        (i < 240 || i >= 244) &&
-        (!topicFilter || forTopic(i, +topicFilter - 1)) &&
-        (matchesPhrase(i, query) ||
-          (i < 240 && !query.hanzi && query.roman && topicSearchIndex()[Math.floor(i / 8)].includes(query.roman))),
-    )
+  const listed = lines.map((_, i) => i).filter((i) => (i < 240 || i >= 244) && (!topicFilter || forTopic(i, +topicFilter - 1)))
+  const found = listed.filter(
+    (i) =>
+      matchesPhrase(i, query) ||
+      (i < 240 && !query.hanzi && query.roman && topicSearchIndex()[Math.floor(i / 8)].includes(query.roman)),
+  )
+  return found.length ? found : listed.filter((i) => matchesWords(i, query))
 }
 function lookupRows(ids) {
   return ids.map((i) => `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<button class="link" data-btn="sample" aria-haspopup="dialog" data-i="${i}">${icon('mic')}Tập nói</button></div></div>`).join('')
@@ -602,7 +600,7 @@ function updateLookup() {
 function travelHome() {
   const n = situations.filter((s, i) => state['c' + i]).length
   const search = location.hash === '#lookup'
-  return `<div class="spread travelTitle"><h1 class="routeTitle">Thực hành</h1><a href="${search ? '#talk' : '#lookup'}" class="outline">${icon(search ? 'chat' : 'search')}${search ? 'Tình huống' : 'Tra câu'}</a></div>
+  return `<div class="spread travelTitle"><h1 class="routeTitle">${search ? 'Tra câu' : 'Thực hành'}</h1><a href="${search ? '#talk' : '#lookup'}" class="outline">${icon(search ? 'chat' : 'search')}${search ? 'Tình huống' : 'Tra câu'}</a></div>
  ${
    search
      ? `<section class="card lookup"><h2>Tra nhanh ${lines.length - 4} câu</h2><div class="fields">
@@ -659,7 +657,7 @@ function speakView() {
  ${
    current
      ? `<div class="speechLine"><div><b lang="zh-Latn">${cue(chosen)[1]}</b>${cue(chosen)[2]}</div>${lineControls(chosen, true)}</div><button class="link" data-btn="retrySpeak">${icon('replay')}Thử nói lại</button>`
-     : `<p class="muted">Hãy nói bằng tiếng Trung trước, rồi chạm vào ý bạn chọn để xem câu mẫu.</p>
+     : `<p class="muted">Thử nói bằng tiếng Trung trước. Chưa học câu này? Chạm vào ý bạn chọn để xem và nghe câu mẫu.</p>
  ${replies.map((id) => `<button class="answerIdea" data-btn="say" data-i="${id}">${cue(id)[2]}${icon('eye')}</button>`).join('')}`
  }</div>
  <div class="spread sceneFoot"><button class="small" data-btn="prevTurn" ${step ? '' : 'disabled'}>Lượt trước</button>${current ? `<button class="primary" data-btn="nextTurn">${step + 1 === s.turns.length ? 'Hoàn thành' : 'Lượt tiếp theo'}</button>` : ''}</div>
@@ -706,7 +704,7 @@ const saved = () => lines.map((_, i) => i).filter((i) => state['s' + i])
 function sentence(i) {
   const [, py, vi] = lines[i],
     masked = quiz && i % 2 === (practice ? role : 1) && !answers.has(i)
-  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
+  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>${hidden ? '' : `<div class="meaning">${vi}</div>`}` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
  <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}" ${masked ? '' : `aria-describedby="pinyin-${i}"`}>${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
 function deviceSpeech(id) {
@@ -840,7 +838,7 @@ function sessionView(t, ids) {
  ${toolsBar()}
  ${drill === 'test' ? testView() : `${drill === 'role' ? `<div class="spread sub"><span>Bạn đóng vai <b>${role ? 'B' : 'A'}</b></span><button class="link" data-btn="swap">${icon('replay')} Đổi vai</button></div><p class="small">Tự nói phần của bạn trước khi mở lời thoại.</p>` : ''}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>`}</div>
  <div class="spread"><button class="outline" data-btn="stop">Lưu và thoát</button><button class="primary" data-btn="finish" aria-haspopup="dialog">${icon('check')}Hoàn thành</button></div>
- ${drill === 'test' ? '' : `<div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>`}
+ ${drill === 'test' || core.mode(day) ? '' : `<div class="tip">${icon('bulb')}<div><b>Mẹo giao tiếp</b><p>${t.tip}</p></div></div>`}
  <div class="narrow">${timeline()}</div></div></div>`
 }
 function shuffle(list) {
@@ -1053,7 +1051,8 @@ function home() {
  <div class="grid"><section><div class="card"><div class="spread"><h2 class="label">${icon('chat')}Hội thoại ${extra ? 'ôn tập' : 'hôm nay'}</h2>${toggle()}</div>${toolsBar()}<div class="phrases">${ids.map((i) => sentence(i) + sentence(i + 1)).join('')}</div>
  ${state['q' + day] !== undefined ? `<div class="sub small">Lần kiểm tra gần nhất · ${state['q' + day]}/${extra ? 8 : 2} câu đúng</div>` : ''}</div>
  <div class="contextSpot">${scenarioTile(placeFor(core.topic(day) + 1), true)}</div>
- <div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>
+ ${k ? '' : `<div class="tip">${icon('bulb')}<div><b>Mẹo phát âm & giao tiếp</b><p>${t.tip}</p></div></div>`}
+ <a class="link lookupEntry" href="#lookup">${icon('search')}Tra nhanh một câu cần nói</a>
  <div class="actions">${done ? `<b class="label">${icon('check')}Đã học ${when(done)}</b><button class="link" data-btn="undo" aria-haspopup="dialog">Bỏ đánh dấu</button>` : !practice ? `<button class="outline" data-btn="finish" aria-haspopup="dialog">${icon('check')}Đánh dấu đã học</button>` : ''}</div></section>
  <aside class="stack">${stats()}${mistakeBanner()}${dueBanner()}${timeline()}</aside></div>`
 }
@@ -1090,6 +1089,7 @@ function chapterView() {
       ${missed.length ? `<h3>Nghe lại câu cần ôn</h3>
       <ol class="chapterReview">${missed.map((q) => `<li><div>
         <p lang="zh-Latn">${cue(q.id)[1]}</p><p>${cue(q.id)[2]}</p>
+        <p class="small"><b>Bạn đã chọn:</b> ${q.picks.find(([id]) => id === q.choice)?.[1] ?? 'chưa chọn'}</p>
         ${q.answer !== q.id ? `<p><b>Câu đáp:</b> <span lang="zh-Latn">${cue(q.answer)[1]}</span> · ${cue(q.answer)[2]}</p>` : ''}
         <div class="chapterNav"><button class="outline" data-btn="audio" data-i="${q.id}">${icon('sound')}Nghe câu</button>
         ${q.answer !== q.id ? `<button class="outline" data-btn="audio" data-i="${q.answer}">${icon('sound')}Nghe câu đáp</button>` : ''}</div>
@@ -1173,6 +1173,7 @@ function mapView() {
   return `<h1 class="routeTitle">Lộ trình 180 ngày</h1><div class="tabs" role="group" aria-label="Tháng học">${stages.map((s, i) => `<button data-btn="month" data-i="${i}" aria-pressed="${month === i}" class="${month === i ? 'selected' : ''}">Tháng ${i + 1}</button>`).join('')}</div>
  <div class="spread sub"><h2>${stages[month]}</h2><b>${core.count(month * 30, 30)}/30</b></div>
  <div class="legend"><span>Bài tiếp theo</span><span>Đã hoàn thành</span></div>
+ <div class="legend kinds"><span>${icon('sound')}Bài mới</span><span>${icon('chat')}Đóng vai</span><span>${icon('list')}Tự kiểm tra</span></div>
  <div class="lessonGrid">${course
    .slice(month * 5, month * 5 + 5)
    .map((t, i) => {
@@ -1191,6 +1192,7 @@ function mapView() {
 }
 let deck = [],
   flipped = false,
+  heardCard = false,
   reviewed = 0,
   again = 0,
   deckSize = 0,
@@ -1252,7 +1254,7 @@ function startDeck(only) {
     studying = false
     return
   }
-  flipped = false
+  flipped = heardCard = false
   again = 0
   reviewed = 0
   deckSize = deck.length
@@ -1266,7 +1268,7 @@ function grade(ok) {
   else save({ ['r' + item]: core.review(dayNum(), state['r' + item] || 0, ok) })
   if (ok) reviewed++
   else again++
-  flipped = false
+  flipped = heardCard = false
   render({ focus: '.flash .listen, .result h2' })
 }
 function flashView() {
@@ -1281,7 +1283,7 @@ function flashView() {
  <div class="progress"><div style="width:${((deckSize - deck.length) * 100) / deckSize}%"></div></div>
  <button class="listen" aria-label="Nghe câu đã lưu" aria-describedby="flashPosition" data-btn="audio" data-i="${item}">${icon('sound')}</button>
  ${speedButton('small')}
- ${flipped ? `<h2 lang="zh-Latn">${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">Xem đáp án</button>`}</section>`
+ ${flipped ? `<h2 lang="zh-Latn">${py}</h2><p>${vi}</p><div class="actions"><button class="outline" data-btn="again">Chưa nhớ</button><button class="primary" data-btn="known">Đã nhớ</button></div><p class="small">${missedDeck ? 'Chọn “Đã nhớ” để bỏ câu này khỏi danh sách cần luyện.' : 'Chọn “Đã nhớ” để ôn lại sau ' + gap + ' ngày.'}</p>` : `<h2>Thử nói lại câu vừa nghe</h2><p>Bạn có hiểu câu này nghĩa là gì không?</p><button class="primary" data-btn="flip">${heardCard ? 'Xem đáp án' : 'Nghe rồi xem đáp án'}</button>`}</section>`
 }
 const fold = (str) =>
   str
@@ -1304,6 +1306,7 @@ const regionalTerms = {
   捷运: ['jiéyùn', 'dìtiě'], 捷运站: ['jiéyùnzhàn', 'dìtiězhàn'], 月台: ['yuètái', 'zhàntái'],
   内用: ['nèiyòng', 'zài zhèlǐ chī'], 外带: ['wàidài', 'dǎbāo'],
 }
+const exact = (str) => str.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
 let phraseIndex, topicIndex
 const topicSearchIndex = () => (topicIndex ??= course.map(({ title }) => fold(title)))
@@ -1338,19 +1341,31 @@ function phraseQuery(text) {
     })
   }
   const roman = fold(text)
+  const strict = exact(text.replace(/\p{Script=Han}/gu, ''))
   const pinyin = roman.replace(/([a-z])[1-5](?=[a-z]|$)/g, '$1').replace(/([ln])v/g, '$1u')
   const hanzi = foldHanzi(text)
-  return { empty: !text.trim(), roman, pinyin, hanzi: numberedSign ? markSignNumbers(hanzi) : hanzi, numberedSign }
+  // A query typed with Vietnamese tone marks must not match a different word
+  // that only shares its unaccented letters (đắt quá / đặt qua).
+  return { empty: !text.trim(), roman, pinyin, hanzi: numberedSign ? markSignNumbers(hanzi) : hanzi, numberedSign,
+    strict: strict !== roman ? strict : '', words: text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(exact) }
 }
 function matchesPhrase(id, query) {
   if (query.empty) return true
   if (!query.hanzi && !query.roman) return false
-  phraseIndex ??= lines.map(([zh, py, vi]) => ({ hanzi: foldHanzi(zh), pinyin: fold(py), vietnamese: fold(vi) }))
+  phraseIndex ??= lines.map(([zh, py, vi]) => ({ hanzi: foldHanzi(zh), pinyin: fold(py), vietnamese: fold(vi), strict: exact(vi) }))
   const row = phraseIndex[id]
   // Compare whole numeric tokens so 2号 does not match 十二号.
   const hanzi = query.numberedSign ? (row.numberedHanzi ??= markSignNumbers(row.hanzi)) : row.hanzi
   return (!query.hanzi || hanzi.includes(query.hanzi)) &&
-    (!query.roman || (query.pinyin && row.pinyin.includes(query.pinyin)) || row.vietnamese.includes(query.roman))
+    (!query.roman || (query.pinyin && row.pinyin.includes(query.pinyin)) ||
+      (query.strict ? row.strict.includes(query.strict) : row.vietnamese.includes(query.roman)))
+}
+// Fallback for a Vietnamese query whose words are all in the sentence but not side by side.
+function matchesWords(id, query) {
+  if (query.hanzi || query.words.length < 2 || !phraseIndex) return false
+  const words = (phraseIndex[id].words ??= lines[id][2].split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(exact))
+  const plain = (phraseIndex[id].plainWords ??= words.map(fold))
+  return query.words.every((word) => (query.strict ? words.includes(word) : plain.includes(fold(word))))
 }
 function bookList() {
   const query = phraseQuery(bookFilter)
@@ -1359,7 +1374,7 @@ function bookList() {
     ? ids
         .map(
           (i) =>
-            `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<span>${core.due(dayNum(), state['r' + i] || 0) ? 'Đến lúc ôn' : 'Ôn ngày ' + when(Math.floor(state['r' + i] / 10))}</span></div></div>`,
+            `<div class="savedRow">${sentence(i)}<div class="spread small">${phraseLink(i)}<span>${!state['r' + i] ? 'Ôn lần đầu' : core.due(dayNum(), state['r' + i]) ? 'Đến lúc ôn' : 'Ôn ngày ' + when(Math.floor(state['r' + i] / 10))}</span></div></div>`,
         )
         .join('')
     : '<p class="sub">Không có câu nào phù hợp.</p>'
@@ -1762,7 +1777,7 @@ async function recordNow() {
 function profile() {
   openDialog(
     cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
-    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br>Bài học dùng tiếng Phổ thông ở Trung Quốc đại lục và chữ giản thể. Nếu máy có giọng tương ứng, bạn có thể dùng giọng đó cho từng câu. Khi nghe cả đoạn hoặc chọn “Nghe chủ quán”, bạn sẽ nghe giọng tổng hợp có sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
+    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button> · <button class="link" data-btn="audio" data-i="0">${icon('sound')}Nghe thử</button><br>Bài học dùng tiếng Phổ thông ở Trung Quốc đại lục và chữ giản thể. Nếu máy có giọng tương ứng, bạn có thể dùng giọng đó cho từng câu. Khi nghe cả đoạn hoặc chọn “Nghe chủ quán”, bạn sẽ nghe giọng tổng hợp có sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
   modal.insertAdjacentHTML('beforeend', aboutLink())
 }
@@ -1931,10 +1946,17 @@ document.addEventListener('click', (event) => {
       startDeck(false)
       render()
       break
-    case 'flip':
-      flipped = true
-      render({ focus: '.flash h2' })
+    case 'flip': {
+      const reveal = () => {
+        if (!studying || flipped || deck[0] !== card) return
+        flipped = heardCard = true
+        render({ focus: '.flash h2' })
+      }
+      const card = deck[0]
+      if (heardCard) reveal()
+      else playSequence([card], $('.flash [data-btn="audio"]') || btn, { finish: reveal, fail: reveal })
       break
+    }
     case 'again':
       grade(false)
       break
@@ -1978,6 +2000,7 @@ document.addEventListener('click', (event) => {
       break
     }
     case 'audio':
+      if (btn.closest('.flash')) heardCard = true
       if (btn.closest('.question')) listenForQuiz(btn)
       else playSequence([i], btn)
       break

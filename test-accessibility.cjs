@@ -168,7 +168,17 @@ async function testPlayback(page, host) {
   assert.match(await count.textContent(), /câu phù hợp/)
   assert.equal(await page.evaluate(() => window.spoken), 0)
   assert.equal(await query.evaluate((input) => document.activeElement === input), true)
+  assert.equal(await page.locator('h1').innerText(), 'Tra câu')
+  const meanings = async (text) => {
+    await query.fill(text)
+    return page.locator('#lookupRows .meaning').allTextContents()
+  }
+  assert.deepEqual(await meanings('đắt quá'), [])
+  assert.deepEqual(await meanings('dat qua'), ['Rồi, tôi đặt qua mạng.'])
+  assert.deepEqual(await meanings('tôi không hiểu'), ['Xin lỗi, tôi nghe không hiểu.'])
+  assert.deepEqual(await meanings('nhà vệ sinh'), ['Cho hỏi nhà vệ sinh ở đâu?'])
   console.log('OK: filtering retains the live count and cancels a delayed clip from a removed row')
+  console.log('OK: accented Vietnamese queries match exactly and separated words still find a sentence')
 }
 
 async function testAbout(page, host) {
