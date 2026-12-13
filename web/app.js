@@ -704,7 +704,7 @@ const saved = () => lines.map((_, i) => i).filter((i) => state['s' + i])
 function sentence(i) {
   const [, py, vi] = lines[i],
     masked = quiz && i % 2 === (practice ? role : 1) && !answers.has(i)
-  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button>${hidden ? '' : `<div class="meaning">${vi}</div>`}` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
+  return `<div class="pair" data-sound="${i}"><div class="person ${i % 2 ? 'b' : ''}">${i % 2 ? 'B' : 'A'}</div><div class="phrase">${masked ? `<button class="reveal" data-btn="show" data-i="${i}">Xem đáp án</button><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>` : `<div class="py" lang="zh-Latn" id="pinyin-${i}">${py}</div><div class="meaning"${hidden ? ' hidden' : ''}>${vi}</div>`}</div>
  <button class="listen" data-btn="audio" data-i="${i}" aria-label="Nghe câu ${i % 2 ? 'B' : 'A'}" ${masked ? '' : `aria-describedby="pinyin-${i}"`}>${icon('sound')}</button>${bookmarkButton(i)}</div>`
 }
 function deviceSpeech(id) {
@@ -1306,7 +1306,15 @@ const regionalTerms = {
   捷运: ['jiéyùn', 'dìtiě'], 捷运站: ['jiéyùnzhàn', 'dìtiězhàn'], 月台: ['yuètái', 'zhàntái'],
   内用: ['nèiyòng', 'zài zhèlǐ chī'], 外带: ['wàidài', 'dǎbāo'],
 }
-const exact = (str) => str.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+// Both tone placements are in use (hoả / hỏa, thuỷ / thủy), so compare them as one spelling.
+const exact = (str) =>
+  str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/o([\u0300\u0301\u0303\u0309\u0323])([ae])/g, 'o$2$1')
+    .replace(/u([\u0300\u0301\u0303\u0309\u0323])y/g, 'uy$1')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]/gu, '')
 const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
 let phraseIndex, topicIndex
 const topicSearchIndex = () => (topicIndex ??= course.map(({ title }) => fold(title)))
@@ -2000,8 +2008,16 @@ document.addEventListener('click', (event) => {
       break
     }
     case 'audio':
-      if (btn.closest('.flash')) heardCard = true
       if (btn.closest('.question')) listenForQuiz(btn)
+      else if (btn.closest('.flash'))
+        playSequence([i], btn, {
+          finish() {
+            if (!studying || flipped || deck[0] !== i) return
+            heardCard = true
+            const flip = $('.flash [data-btn="flip"]')
+            if (flip) flip.textContent = 'Xem đáp án'
+          },
+        })
       else playSequence([i], btn)
       break
     case 'tone':
