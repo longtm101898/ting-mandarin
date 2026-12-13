@@ -572,7 +572,7 @@ function lookupMatches() {
   const found = listed.filter(
     (i) =>
       matchesPhrase(i, query) ||
-      (i < 240 && !query.hanzi && query.roman && topicSearchIndex()[Math.floor(i / 8)].includes(query.roman)),
+      (i < 240 && !query.hanzi && query.roman && matchesTopic(Math.floor(i / 8), query)),
   )
   return found.length ? found : listed.filter((i) => matchesWords(i, query))
 }
@@ -1193,6 +1193,7 @@ function mapView() {
 let deck = [],
   flipped = false,
   heardCard = false,
+  revealAfterClip = false,
   reviewed = 0,
   again = 0,
   deckSize = 0,
@@ -1254,7 +1255,7 @@ function startDeck(only) {
     studying = false
     return
   }
-  flipped = heardCard = false
+  flipped = heardCard = revealAfterClip = false
   again = 0
   reviewed = 0
   deckSize = deck.length
@@ -1268,8 +1269,25 @@ function grade(ok) {
   else save({ ['r' + item]: core.review(dayNum(), state['r' + item] || 0, ok) })
   if (ok) reviewed++
   else again++
-  flipped = heardCard = false
+  flipped = heardCard = revealAfterClip = false
   render({ focus: '.flash .listen, .result h2' })
+}
+// The answer opens once the clip has been heard; a clip that cannot play must not block the card.
+function hearCard(reveal) {
+  const card = deck[0],
+    listen = $('.flash [data-btn="audio"]')
+  revealAfterClip = reveal
+  // Asking for the answer while the clip is playing waits for it instead of restarting or stopping it.
+  if (reveal && listen.classList.contains('playing')) return
+  const heard = () => {
+    if (!studying || flipped || deck[0] !== card) return
+    heardCard = true
+    if (revealAfterClip) {
+      flipped = true
+      render({ focus: '.flash h2' })
+    } else if ($('.flash [data-btn="flip"]')) $('.flash [data-btn="flip"]').textContent = 'Xem đáp án'
+  }
+  playSequence([card], listen, { finish: heard, fail: (id) => (revealAfterClip ? heard() : unavailableAudio(id)) })
 }
 function flashView() {
   const item = deck[0]
@@ -1317,7 +1335,11 @@ const exact = (str) =>
     .replace(/[^\p{L}\p{N}]/gu, '')
 const foldHanzi = (text) => (text.match(/\p{Script=Han}/gu) || []).map((ch) => signAliases[ch] || ch).join('')
 let phraseIndex, topicIndex
-const topicSearchIndex = () => (topicIndex ??= course.map(({ title }) => fold(title)))
+function matchesTopic(topic, query) {
+  topicIndex ??= course.map(({ title }) => ({ plain: fold(title), strict: exact(title) }))
+  const { plain, strict } = topicIndex[topic]
+  return query.strict ? marksIn(query.strict, query.roman, strict, plain) : plain.includes(query.roman)
+}
 const signDigits = '零一二三四五六七八九'
 const markSignNumbers = (hanzi) => hanzi.replace(/[零〇一二两三四五六七八九十百千]+/g,
   (word) => '|' + word.replaceAll('两', '二').replaceAll('〇', '零') + '|')
@@ -1366,14 +1388,22 @@ function matchesPhrase(id, query) {
   const hanzi = query.numberedSign ? (row.numberedHanzi ??= markSignNumbers(row.hanzi)) : row.hanzi
   return (!query.hanzi || hanzi.includes(query.hanzi)) &&
     (!query.roman || (query.pinyin && row.pinyin.includes(query.pinyin)) ||
-      (query.strict ? row.strict.includes(query.strict) : row.vietnamese.includes(query.roman)))
+      (query.strict ? marksIn(query.strict, query.roman, row.strict, row.vietnamese) : row.vietnamese.includes(query.roman)))
+}
+// A letter typed with a Vietnamese mark must carry the same mark in the sentence;
+// a letter typed without one matches any mark, so half-typed and unaccented words still work.
+function marksIn(typed, plainTyped, text, plainText) {
+  if (typed.length !== plainTyped.length || text.length !== plainText.length) return text.includes(typed)
+  for (let at = plainText.indexOf(plainTyped); at >= 0; at = plainText.indexOf(plainTyped, at + 1))
+    if ([...typed].every((letter, i) => letter === plainTyped[i] || letter === text[at + i])) return true
+  return false
 }
 // Fallback for a Vietnamese query whose words are all in the sentence but not side by side.
 function matchesWords(id, query) {
   if (query.hanzi || query.words.length < 2 || !phraseIndex) return false
   const words = (phraseIndex[id].words ??= lines[id][2].split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(exact))
   const plain = (phraseIndex[id].plainWords ??= words.map(fold))
-  return query.words.every((word) => (query.strict ? words.includes(word) : plain.includes(fold(word))))
+  return query.words.every((word) => words.some((text, i) => plain[i] === fold(word) && marksIn(word, fold(word), text, plain[i])))
 }
 function bookList() {
   const query = phraseQuery(bookFilter)
@@ -1954,17 +1984,12 @@ document.addEventListener('click', (event) => {
       startDeck(false)
       render()
       break
-    case 'flip': {
-      const reveal = () => {
-        if (!studying || flipped || deck[0] !== card) return
-        flipped = heardCard = true
+    case 'flip':
+      if (heardCard) {
+        flipped = true
         render({ focus: '.flash h2' })
-      }
-      const card = deck[0]
-      if (heardCard) reveal()
-      else playSequence([card], $('.flash [data-btn="audio"]') || btn, { finish: reveal, fail: reveal })
+      } else hearCard(true)
       break
-    }
     case 'again':
       grade(false)
       break
@@ -2009,15 +2034,7 @@ document.addEventListener('click', (event) => {
     }
     case 'audio':
       if (btn.closest('.question')) listenForQuiz(btn)
-      else if (btn.closest('.flash'))
-        playSequence([i], btn, {
-          finish() {
-            if (!studying || flipped || deck[0] !== i) return
-            heardCard = true
-            const flip = $('.flash [data-btn="flip"]')
-            if (flip) flip.textContent = 'Xem đáp án'
-          },
-        })
+      else if (btn.closest('.flash')) hearCard(false)
       else playSequence([i], btn)
       break
     case 'tone':
