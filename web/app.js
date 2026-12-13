@@ -1372,7 +1372,9 @@ function phraseQuery(text) {
   }
   const roman = fold(text)
   const strict = exact(text.replace(/\p{Script=Han}/gu, ''))
-  const pinyin = roman.replace(/([a-z])[1-5](?=[a-z]|$)/g, '$1').replace(/([ln])v/g, '$1u')
+  // Letters and marks that only Vietnamese uses mean the query is not Pinyin (rẻ must not match rén).
+  const vietnamese = /[đ\u0302\u0303\u0306\u0309\u031b\u0323]/.test(text.toLowerCase().normalize('NFD'))
+  const pinyin = vietnamese ? '' : roman.replace(/([a-z])[1-5](?=[a-z]|$)/g, '$1').replace(/([ln])v/g, '$1u')
   const hanzi = foldHanzi(text)
   // A query typed with Vietnamese tone marks must not match a different word
   // that only shares its unaccented letters (đắt quá / đặt qua).
@@ -1815,7 +1817,7 @@ async function recordNow() {
 function profile() {
   openDialog(
     cloudflare ? 'Hồ sơ học tập' : 'Hồ sơ của Long',
-    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button> · <button class="link" data-btn="audio" data-i="0">${icon('sound')}Nghe thử</button><br>Bài học dùng tiếng Phổ thông ở Trung Quốc đại lục và chữ giản thể. Nếu máy có giọng tương ứng, bạn có thể dùng giọng đó cho từng câu. Khi nghe cả đoạn hoặc chọn “Nghe chủ quán”, bạn sẽ nghe giọng tổng hợp có sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
+    `<p>Bạn đã hoàn thành ${core.count(0, 180)} bài và lưu ${saved().length} câu. Chuỗi học hiện tại là ${core.streak(dayNum())} ngày.</p><p class="small">Chuỗi ngày được tính theo ngày hoàn thành bài ở múi giờ Việt Nam.</p><div class="spread"><b>Giọng đọc</b>${speedButton('outline')}</div><p class="small"><button class="link" data-btn="voiceMode">${useDevice ? 'Giọng thiết bị' : 'Giọng có sẵn trong bài'} · Đổi giọng</button><br><button class="link" data-btn="audio" data-i="0">${icon('sound')}Nghe thử</button><br>Bài học dùng tiếng Phổ thông ở Trung Quốc đại lục và chữ giản thể. Nếu máy có giọng tương ứng, bạn có thể dùng giọng đó cho từng câu. Khi nghe cả đoạn hoặc chọn “Nghe chủ quán”, bạn sẽ nghe giọng tổng hợp có sẵn.</p><button class="link" data-sync data-btn="sync">${syncText()}</button>`,
   )
   modal.insertAdjacentHTML('beforeend', aboutLink())
 }
